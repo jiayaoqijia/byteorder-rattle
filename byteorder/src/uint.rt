@@ -1,0 +1,143 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Numbers of 1 to 8 bytes in a `u64`, and of 1 to 16 bytes in a `u128`.
+
+// ---- In a `u64`
+
+/// The number that the first `nbytes` bytes stand for. It takes one byte at a time, which a compiler that knows
+/// `nbytes` turns into one load.
+#[inline(always)]
+pub(crate) fn read_uint(big: bool, buf: &[u8], nbytes: usize) -> u64
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (nbytes ≤ length buf.now) }
+    ensures value { (result ≡ specs.number big (take nbytes buf.now)) × (result < 256 ^ nbytes) }
+    panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (length buf.now < nbytes) }
+{
+    if nbytes < 1 || nbytes > 8 || nbytes > buf.len() {
+        panic!("nbytes is 0 or too large");
+    }
+    let mut value: u64 = 0;
+    if big {
+        let mut i = 0;
+        'high: while i < nbytes {
+            value = value * 256 + buf[i] as u64;
+            i += 1;
+        }
+    } else {
+        let mut i = nbytes;
+        'low: while i > 0 {
+            i -= 1;
+            value = value * 256 + buf[i] as u64;
+        }
+    }
+    value
+}
+
+/// Writes the low `nbytes` bytes of `n`, whatever the others are.
+#[inline(always)]
+pub(crate) fn low_uint(big: bool, buf: &mut [u8], n: u64, nbytes: usize)
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (nbytes ≤ length buf.old) }
+    ensures value { buf.new ≡ specs.bytes big nbytes n ++ drop nbytes buf.old }
+    panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (length buf.old < nbytes) }
+{
+    if nbytes < 1 || nbytes > 8 || nbytes > buf.len() {
+        panic!("nbytes is 0 or too large");
+    }
+    if big {
+        buf[..nbytes].copy_from_slice(&n.to_be_bytes()[8 - nbytes..]);
+    } else {
+        buf[..nbytes].copy_from_slice(&n.to_le_bytes()[..nbytes]);
+    }
+}
+
+/// The same, for a number that has no more bytes than that.
+#[inline(always)]
+pub(crate) fn write_uint(big: bool, buf: &mut [u8], n: u64, nbytes: usize)
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (n < 256 ^ nbytes) × (nbytes ≤ length buf.old) }
+    ensures value { buf.new ≡ specs.bytes big nbytes n ++ drop nbytes buf.old }
+    panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎ (length buf.old < nbytes) }
+{
+    if nbytes < 8 && n >> (8 * (nbytes as u32)) != 0 {
+        panic!("the number has more bytes than nbytes");
+    }
+    low_uint(big, buf, n, nbytes)
+}
+
+/// A number of `nbytes` bytes in two's complement.
+#[inline(always)]
+pub(crate) fn extend_int(value: u64, nbytes: usize) -> i64
+    requires { (1 ≤ nbytes) × (nbytes ≤ 8) × (value < 256 ^ nbytes) }
+    ensures { result ≡ specs.signed (8 * nbytes) value }
+{
+    let shift = ((8 - nbytes) * 8) as u32;
+    (value << shift).cast_signed() >> shift
+}
+// ---- In a `u128`
+
+/// The number that the first `nbytes` bytes stand for. It takes one byte at a time, which a compiler that knows
+/// `nbytes` turns into one load.
+#[inline(always)]
+pub(crate) fn read_uint128(big: bool, buf: &[u8], nbytes: usize) -> u128
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (nbytes ≤ length buf.now) }
+    ensures value { (result ≡ specs.number big (take nbytes buf.now)) × (result < 256 ^ nbytes) }
+    panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (length buf.now < nbytes) }
+{
+    if nbytes < 1 || nbytes > 16 || nbytes > buf.len() {
+        panic!("nbytes is 0 or too large");
+    }
+    let mut value: u128 = 0;
+    if big {
+        let mut i = 0;
+        'high: while i < nbytes {
+            value = value * 256 + buf[i] as u128;
+            i += 1;
+        }
+    } else {
+        let mut i = nbytes;
+        'low: while i > 0 {
+            i -= 1;
+            value = value * 256 + buf[i] as u128;
+        }
+    }
+    value
+}
+
+/// Writes the low `nbytes` bytes of `n`, whatever the others are.
+#[inline(always)]
+pub(crate) fn low_uint128(big: bool, buf: &mut [u8], n: u128, nbytes: usize)
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (nbytes ≤ length buf.old) }
+    ensures value { buf.new ≡ specs.bytes big nbytes n ++ drop nbytes buf.old }
+    panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (length buf.old < nbytes) }
+{
+    if nbytes < 1 || nbytes > 16 || nbytes > buf.len() {
+        panic!("nbytes is 0 or too large");
+    }
+    if big {
+        buf[..nbytes].copy_from_slice(&n.to_be_bytes()[16 - nbytes..]);
+    } else {
+        buf[..nbytes].copy_from_slice(&n.to_le_bytes()[..nbytes]);
+    }
+}
+
+/// The same, for a number that has no more bytes than that.
+#[inline(always)]
+pub(crate) fn write_uint128(big: bool, buf: &mut [u8], n: u128, nbytes: usize)
+    ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (n < 256 ^ nbytes) × (nbytes ≤ length buf.old) }
+    ensures value { buf.new ≡ specs.bytes big nbytes n ++ drop nbytes buf.old }
+    panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎ (length buf.old < nbytes) }
+{
+    if nbytes < 16 && n >> (8 * (nbytes as u32)) != 0 {
+        panic!("the number has more bytes than nbytes");
+    }
+    low_uint128(big, buf, n, nbytes)
+}
+
+/// A number of `nbytes` bytes in two's complement.
+#[inline(always)]
+pub(crate) fn extend_int128(value: u128, nbytes: usize) -> i128
+    requires { (1 ≤ nbytes) × (nbytes ≤ 16) × (value < 256 ^ nbytes) }
+    ensures { result ≡ specs.signed (8 * nbytes) value }
+{
+    let shift = ((16 - nbytes) * 8) as u32;
+    (value << shift).cast_signed() >> shift
+}

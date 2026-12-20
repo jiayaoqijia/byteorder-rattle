@@ -1,0 +1,643 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Numbers from any reader and to any writer.
+//!
+//! A reader's and a writer's own contracts are their ghost members `read_exact_gives` and `write_all_gives`. The
+//! contracts here are in terms of those, so they say as much as the reader or the writer in use says of itself.
+
+use crate::ByteOrder;
+use std::io;
+
+ghost { from Rattle.core.specs.Numbers.Bits use of_f32, to_f32 };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits as to_f64, to_bits as of_f64 };
+
+/// Reads numbers from any reader. Each method asks `read_exact` once for the bytes of one number, and returns the
+/// reader's error if that fails. It panics only if the reader does, or as its text says.
+pub trait ReadBytesExt: io::Read {
+    /// Reads one byte.
+    #[inline]
+    #[partial]
+    final fn read_u8(&mut self) -> io::Result<u8>
+        ensures { specs.streams.Reads Self-Read.read_exact_gives 1 specs.of_little self.old result self.new }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 1];
+        self.read_exact(&mut buf)?;
+        Ok(u8::from_le_bytes(buf))
+    }
+
+    /// Reads one byte as a number in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i8(&mut self) -> io::Result<i8>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 1
+                (λ bytes. specs.signed 8 (specs.of_little bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 1];
+        self.read_exact(&mut buf)?;
+        Ok(i8::from_le_bytes(buf))
+    }
+
+    /// Reads 2 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u16<T: ByteOrder>(&mut self) -> io::Result<u16>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 2
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 2];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u16(&buf))
+    }
+
+    /// Reads 2 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i16<T: ByteOrder>(&mut self) -> io::Result<i16>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 2
+                (λ bytes. specs.signed 16 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 2];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i16(&buf))
+    }
+
+    /// Reads 3 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u24<T: ByteOrder>(&mut self) -> io::Result<u32>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 3
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 3];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u24(&buf))
+    }
+
+    /// Reads 3 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i24<T: ByteOrder>(&mut self) -> io::Result<i32>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 3
+                (λ bytes. specs.signed 24 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 3];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i24(&buf))
+    }
+
+    /// Reads 4 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u32<T: ByteOrder>(&mut self) -> io::Result<u32>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 4
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 4];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u32(&buf))
+    }
+
+    /// Reads 4 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i32<T: ByteOrder>(&mut self) -> io::Result<i32>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 4
+                (λ bytes. specs.signed 32 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 4];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i32(&buf))
+    }
+
+    /// Reads 6 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u48<T: ByteOrder>(&mut self) -> io::Result<u64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 6
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 6];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u48(&buf))
+    }
+
+    /// Reads 6 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i48<T: ByteOrder>(&mut self) -> io::Result<i64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 6
+                (λ bytes. specs.signed 48 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 6];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i48(&buf))
+    }
+
+    /// Reads 8 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u64<T: ByteOrder>(&mut self) -> io::Result<u64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 8
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 8];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u64(&buf))
+    }
+
+    /// Reads 8 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i64<T: ByteOrder>(&mut self) -> io::Result<i64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 8
+                (λ bytes. specs.signed 64 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 8];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i64(&buf))
+    }
+
+    /// Reads 16 bytes as an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn read_u128<T: ByteOrder>(&mut self) -> io::Result<u128>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 16
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 16];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_u128(&buf))
+    }
+
+    /// Reads 16 bytes as a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn read_i128<T: ByteOrder>(&mut self) -> io::Result<i128>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 16
+                (λ bytes. specs.signed 128 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 16];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_i128(&buf))
+    }
+
+    /// Reads `nbytes` bytes as an unsigned integer. It panics if `nbytes` is more than 8, before it reads, or if
+    /// `nbytes` is 0 and the reader gives no error for a read of no bytes.
+    #[inline]
+    #[partial]
+    final fn read_uint<T: ByteOrder>(&mut self, nbytes: usize) -> io::Result<u64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives nbytes
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (8 < nbytes) ⊎
+            ((it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic)
+        }
+    {
+        let mut buf = [0; 8];
+        self.read_exact(crate::front_mut(&mut buf, nbytes))?;
+        Ok(T::read_uint(&buf, nbytes))
+    }
+
+    /// Reads `nbytes` bytes as a signed integer in two's complement. It panics if `nbytes` is more than 8, before it
+    /// reads, or if `nbytes` is 0 and the reader gives no error for a read of no bytes.
+    #[inline]
+    #[partial]
+    final fn read_int<T: ByteOrder>(&mut self, nbytes: usize) -> io::Result<i64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives nbytes
+                (λ bytes. specs.signed (8 * nbytes) (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (8 < nbytes) ⊎
+            ((it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic)
+        }
+    {
+        let mut buf = [0; 8];
+        self.read_exact(crate::front_mut(&mut buf, nbytes))?;
+        Ok(T::read_int(&buf, nbytes))
+    }
+
+    /// Reads `nbytes` bytes as an unsigned integer. It panics if `nbytes` is more than 16, before it reads, or if
+    /// `nbytes` is 0 and the reader gives no error for a read of no bytes.
+    #[inline]
+    #[partial]
+    final fn read_uint128<T: ByteOrder>(&mut self, nbytes: usize) -> io::Result<u128>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives nbytes
+                (specs.number T-ByteOrder.BIG)
+                self.old result self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (16 < nbytes) ⊎
+            ((it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic)
+        }
+    {
+        let mut buf = [0; 16];
+        self.read_exact(crate::front_mut(&mut buf, nbytes))?;
+        Ok(T::read_uint128(&buf, nbytes))
+    }
+
+    /// Reads `nbytes` bytes as a signed integer in two's complement. It panics if `nbytes` is more than 16, before it
+    /// reads, or if `nbytes` is 0 and the reader gives no error for a read of no bytes.
+    #[inline]
+    #[partial]
+    final fn read_int128<T: ByteOrder>(&mut self, nbytes: usize) -> io::Result<i128>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives nbytes
+                (λ bytes. specs.signed (8 * nbytes) (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (16 < nbytes) ⊎
+            ((it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic)
+        }
+    {
+        let mut buf = [0; 16];
+        self.read_exact(crate::front_mut(&mut buf, nbytes))?;
+        Ok(T::read_int128(&buf, nbytes))
+    }
+
+    /// Reads 4 bytes as the bits of a float, which can be any NaN.
+    #[inline]
+    #[partial]
+    final fn read_f32<T: ByteOrder>(&mut self) -> io::Result<f32>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 4
+                (λ bytes. to_f32 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 4];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_f32(&buf))
+    }
+
+    /// Reads 8 bytes as the bits of a float, which can be any NaN.
+    #[inline]
+    #[partial]
+    final fn read_f64<T: ByteOrder>(&mut self) -> io::Result<f64>
+        ensures {
+            specs.streams.Reads Self-Read.read_exact_gives 8
+                (λ bytes. to_f64 (specs.number T-ByteOrder.BIG bytes))
+                self.old result self.new
+        }
+        panics_only_if { (it : _) × (buffer : _) × Self-Read.read_exact-allows this-call it buffer panic }
+    {
+        let mut buf = [0; 8];
+        self.read_exact(&mut buf)?;
+        Ok(T::read_f64(&buf))
+    }
+}
+
+/// Every reader has these methods.
+impl<R: io::Read> ReadBytesExt for R {}
+
+/// Writes numbers to any writer. Each method gives `write_all` the bytes of one number, once, and returns what it
+/// returns. It panics only if the writer does, or as its text says.
+pub trait WriteBytesExt: io::Write {
+    /// Writes one byte.
+    #[inline]
+    #[partial]
+    final fn write_u8(&mut self, n: u8) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (n ∷ []) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        self.write_all(&[n])
+    }
+
+    /// Writes one byte, a number in two's complement.
+    #[inline]
+    #[partial]
+    final fn write_i8(&mut self, n: i8) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.unsigned 8 n ∷ []) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        self.write_all(&[n.cast_unsigned()])
+    }
+
+    /// Writes the 2 bytes of an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn write_u16<T: ByteOrder>(&mut self, n: u16) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 2 n) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 2];
+        T::write_u16(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 2 bytes of a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn write_i16<T: ByteOrder>(&mut self, n: i16) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 2 (specs.unsigned 16 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 2];
+        T::write_i16(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 3 bytes of an unsigned integer. It panics if `n` needs more, and then writes nothing.
+    #[inline]
+    #[partial]
+    final fn write_u24<T: ByteOrder>(&mut self, n: u32) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 3 n) result self.new }
+        panics_only_if {
+            (256 ^ 3 ≤ n) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 3];
+        T::write_u24(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the low 3 bytes of `n` in two's complement. A number that needs more than 24 bits loses its high bits.
+    #[inline]
+    #[partial]
+    final fn write_i24<T: ByteOrder>(&mut self, n: i32) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 3 (specs.unsigned 64 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 3];
+        T::write_i24(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 4 bytes of an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn write_u32<T: ByteOrder>(&mut self, n: u32) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 4 n) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 4];
+        T::write_u32(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 4 bytes of a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn write_i32<T: ByteOrder>(&mut self, n: i32) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 4 (specs.unsigned 32 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 4];
+        T::write_i32(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 6 bytes of an unsigned integer. It panics if `n` needs more, and then writes nothing.
+    #[inline]
+    #[partial]
+    final fn write_u48<T: ByteOrder>(&mut self, n: u64) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 6 n) result self.new }
+        panics_only_if {
+            (256 ^ 6 ≤ n) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 6];
+        T::write_u48(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the low 6 bytes of `n` in two's complement. A number that needs more than 48 bits loses its high bits.
+    #[inline]
+    #[partial]
+    final fn write_i48<T: ByteOrder>(&mut self, n: i64) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 6 (specs.unsigned 64 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 6];
+        T::write_i48(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 8 bytes of an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn write_u64<T: ByteOrder>(&mut self, n: u64) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 8 n) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 8];
+        T::write_u64(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 8 bytes of a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn write_i64<T: ByteOrder>(&mut self, n: i64) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 8 (specs.unsigned 64 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 8];
+        T::write_i64(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 16 bytes of an unsigned integer.
+    #[inline]
+    #[partial]
+    final fn write_u128<T: ByteOrder>(&mut self, n: u128) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 16 n) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 16];
+        T::write_u128(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 16 bytes of a signed integer in two's complement.
+    #[inline]
+    #[partial]
+    final fn write_i128<T: ByteOrder>(&mut self, n: i128) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 16 (specs.unsigned 128 n)) result
+                self.new
+        }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 16];
+        T::write_i128(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the `nbytes` bytes of an unsigned integer. It panics if `nbytes` is 0 or more than 8, or if `n` needs
+    /// more bytes, and then writes nothing.
+    #[inline]
+    #[partial]
+    final fn write_uint<T: ByteOrder>(&mut self, n: u64, nbytes: usize) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG nbytes n) result self.new }
+        panics_only_if {
+            (nbytes < 1) ⊎ (8 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 8];
+        T::write_uint(&mut buf, n, nbytes);
+        self.write_all(crate::front(&buf, nbytes))
+    }
+
+    /// Writes the low `nbytes` bytes of `n` in two's complement. It panics if `nbytes` is 0 or more than 8, and then
+    /// writes nothing. A number that needs more bytes loses its high bits, as in the Rust crate, whose documentation
+    /// says that it panics.
+    #[inline]
+    #[partial]
+    final fn write_int<T: ByteOrder>(&mut self, n: i64, nbytes: usize) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG nbytes (specs.unsigned 64 n)) result
+                self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (8 < nbytes) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 8];
+        T::write_int(&mut buf, n, nbytes);
+        self.write_all(crate::front(&buf, nbytes))
+    }
+
+    /// Writes the `nbytes` bytes of an unsigned integer. It panics if `nbytes` is 0 or more than 16, or if `n` needs
+    /// more bytes, and then writes nothing.
+    #[inline]
+    #[partial]
+    final fn write_uint128<T: ByteOrder>(&mut self, n: u128, nbytes: usize) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG nbytes n) result self.new }
+        panics_only_if {
+            (nbytes < 1) ⊎ (16 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 16];
+        T::write_uint128(&mut buf, n, nbytes);
+        self.write_all(crate::front(&buf, nbytes))
+    }
+
+    /// Writes the low `nbytes` bytes of `n` in two's complement. It panics if `nbytes` is 0 or more than 16, and then
+    /// writes nothing. A number that needs more bytes loses its high bits, as in the Rust crate, whose documentation
+    /// says that it panics.
+    #[inline]
+    #[partial]
+    final fn write_int128<T: ByteOrder>(&mut self, n: i128, nbytes: usize) -> io::Result<()>
+        ensures {
+            Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG nbytes (specs.unsigned 128 n)) result
+                self.new
+        }
+        panics_only_if {
+            (nbytes < 1) ⊎ (16 < nbytes) ⊎
+            ((it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic)
+        }
+    {
+        let mut buf = [0; 16];
+        T::write_int128(&mut buf, n, nbytes);
+        self.write_all(crate::front(&buf, nbytes))
+    }
+
+    /// Writes the 4 bytes of a float's bits, and keeps a NaN's bits as they are.
+    #[inline]
+    #[partial]
+    final fn write_f32<T: ByteOrder>(&mut self, n: f32) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 4 (of_f32 n)) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 4];
+        T::write_f32(&mut buf, n);
+        self.write_all(&buf)
+    }
+
+    /// Writes the 8 bytes of a float's bits, and keeps a NaN's bits as they are.
+    #[inline]
+    #[partial]
+    final fn write_f64<T: ByteOrder>(&mut self, n: f64) -> io::Result<()>
+        ensures { Self-Write.write_all_gives self.old (specs.bytes T-ByteOrder.BIG 8 (of_f64 n)) result self.new }
+        panics_only_if { (it : _) × (bytes : _) × Self-Write.write_all-allows this-call it bytes panic }
+    {
+        let mut buf = [0; 8];
+        T::write_f64(&mut buf, n);
+        self.write_all(&buf)
+    }
+}
+
+/// Every writer has these methods.
+impl<W: io::Write> WriteBytesExt for W {}

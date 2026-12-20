@@ -1,0 +1,63 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A slice that is filled from its start, for any type of element.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_drop, take_next
+from native.List use
+    drop, drop-drop, drop_left, drop_of_length-le, get_elem?, length, length-append, length-drop, length-map,
+    length-take_of_le, set, set-eq-take-append-cons-drop, take, take_left
+from std.List use List, append-nil, append_assoc, map, map-append, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `new` has `more` at `n`, where `now` was filled up to there.
+pub put : {A : Type 0} (done more old now new : List A) (n k : ℕ)
+    → length done ≡ n
+    → now ≡ done ++ drop n old
+    → new ≡ take n now ++ (more ++ drop k (drop n now))
+    → new ≡ (done ++ more) ++ drop (n + k) old
+put done more old now new n k size is written =
+    let front : take n now ≡ done =
+      ap (take n) is ∙ ap (λ m. take m (done ++ drop n old)) (sym size) ∙ take_left done (drop n old) in
+    let rest : drop n now ≡ drop n old =
+      ap (drop n) is ∙ ap (λ m. drop m (done ++ drop n old)) (sym size) ∙ drop_left done (drop n old) in
+    written
+    ∙ ap (λ it. it ++ (more ++ drop k (drop n now))) front
+    ∙ ap (λ it. done ++ (more ++ drop k it)) rest
+    ∙ ap (λ it. done ++ (more ++ it)) (drop-drop k n old)
+    ∙ sym (append_assoc done more (drop (n + k) old))
+
+pub put-one : {A : Type 0} (done old now : List A) (x : A) (n : ℕ)
+    → length done ≡ n
+    → n < length old
+    → now ≡ done ++ drop n old
+    → set now n x ≡ (done ++ [ x ]) ++ drop (n + 1) old
+put-one done old now x n size fits is =
+    let long : n < length now =
+      rw (is, length-append done (drop n old), length-drop n old, size) omega in
+    let next : suc n ≡ n + 1 = omega in
+    put done [ x ] old now (set now n x) n 1 size is
+      (set-eq-take-append-cons-drop now n x long
+        ∙ ap (λ it. take n now ++ x ∷ it)
+            (ap (λ m. drop m now) next ∙ sym (drop-drop 1 n now)))
+
+-- Once all is filled, nothing of the old slice is left.
+pub all-put : {A : Type 0} (done old : List A) (n : ℕ) → length old ≤ n → done ++ drop n old ≡ done
+all-put done old n full = ap (λ it. done ++ it) (drop_of_length-le old full) ∙ append-nil done
+
+-- One more element that is changed in place.
+pub map-one : {A : Type 0} (f : A → A) (old now : List A) (x : A) (i : ℕ)
+    → i < length old
+    → now ≡ map f (take i old) ++ drop i old
+    → get_elem? now i ≡ some x
+    → set now i (f x) ≡ map f (take (i + 1) old) ++ drop (i + 1) old
+map-one f old now x i fits is has =
+    let done = map f (take i old) in
+    let size : length done ≡ i = length-map (take i old) f ∙ length-take_of_le i old (omega fits) in
+    let there : get_elem? old i ≡ some x =
+      sym (ap (λ it. get_elem? it i) is ∙ at_back done (drop i old) i 0 (omega size) ∙ at_drop old i) ∙ has in
+    put-one done old now (f x) i size fits is
+    ∙ ap (λ it. it ++ drop (i + 1) old)
+        (sym (map-append f (take i old) [ x ]) ∙ ap (map f) (sym (take_next old i there)))

@@ -1,0 +1,884 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Numbers as bytes in big-endian and little-endian order, with the interface of the Rust crate `byteorder`.
+//!
+//! `specs/Lib.antt` says which number some bytes stand for, and which bytes a number becomes. The contracts say that
+//! each method here reads or writes exactly that, and when it panics. `specs/Lemmas.antt` has what follows for
+//! callers: reading what was written gives the number back.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod io;
+mod number;
+mod slices;
+mod uint;
+
+pub use io::{ReadBytesExt, WriteBytesExt};
+use number::Number;
+use std::fmt::Debug;
+use std::hash::Hash;
+
+ghost { from Rattle.core.specs.Numbers.Bits use of_f32, to_f32 };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits as to_f64, to_bits as of_f64 };
+ghost { from std.List use map };
+
+/// The first `count` bytes.
+#[inline(always)]
+pub(crate) fn front(buf: &[u8], count: usize) -> &[u8]
+    ensures long_enough { count ≤ length buf.now }
+    ensures value { result.now ≡ take count buf.now }
+    panics_only_if { length buf.now < count }
+{
+    if buf.len() < count {
+        panic!("the slice is too short");
+    }
+    &buf[..count]
+}
+
+/// The same, to write to.
+#[inline(always)]
+pub(crate) fn front_mut(buf: &mut [u8], count: usize) -> &mut [u8]
+    ensures long_enough { count ≤ length buf.old }
+    ensures value { (result.old ≡ take count buf.old) × (buf.new ≡ result.new ++ drop count buf.old) }
+    panics_only_if { length buf.old < count }
+{
+    if buf.len() < count {
+        panic!("the slice is too short");
+    }
+    &mut buf[..count]
+}
+
+/// An order of bytes: `BigEndian` or `LittleEndian`.
+///
+/// No method takes a `self`, so they are called as `BigEndian::read_u16(&buf)`, or as `T::read_u16(&buf)` with a
+/// `T: ByteOrder`. In a contract, `Self-ByteOrder.BIG` says which order it is.
+pub trait ByteOrder: Clone + Copy + Debug + Default + Eq + Hash + Ord + PartialEq + PartialOrd {
+    /// Whether the highest byte comes first. The Rust crate has no such constant: its trait is sealed, and each of
+    /// its two types writes the methods out.
+    const BIG: bool;
+
+    // ---- Reading a number
+
+    /// Reads an unsigned 16 bit integer from the first 2 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u16(buf: &[u8]) -> u16
+        ensures long_enough { 2 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 2 buf.now) }
+        panics_only_if { length buf.now < 2 }
+    {
+        u16::read(Self::BIG, front(buf, 2))
+    }
+
+    /// Reads an unsigned 32 bit integer from the first 4 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u32(buf: &[u8]) -> u32
+        ensures long_enough { 4 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 4 buf.now) }
+        panics_only_if { length buf.now < 4 }
+    {
+        u32::read(Self::BIG, front(buf, 4))
+    }
+
+    /// Reads an unsigned 64 bit integer from the first 8 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u64(buf: &[u8]) -> u64
+        ensures long_enough { 8 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 8 buf.now) }
+        panics_only_if { length buf.now < 8 }
+    {
+        u64::read(Self::BIG, front(buf, 8))
+    }
+
+    /// Reads an unsigned 128 bit integer from the first 16 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u128(buf: &[u8]) -> u128
+        ensures long_enough { 16 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 16 buf.now) }
+        panics_only_if { length buf.now < 16 }
+    {
+        u128::read(Self::BIG, front(buf, 16))
+    }
+
+    /// Reads a signed 16 bit integer from the first 2 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i16(buf: &[u8]) -> i16
+        ensures long_enough { 2 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 16 (specs.number Self-ByteOrder.BIG (take 2 buf.now)) }
+        panics_only_if { length buf.now < 2 }
+    {
+        i16::read(Self::BIG, front(buf, 2))
+    }
+
+    /// Reads a signed 32 bit integer from the first 4 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i32(buf: &[u8]) -> i32
+        ensures long_enough { 4 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 32 (specs.number Self-ByteOrder.BIG (take 4 buf.now)) }
+        panics_only_if { length buf.now < 4 }
+    {
+        i32::read(Self::BIG, front(buf, 4))
+    }
+
+    /// Reads a signed 64 bit integer from the first 8 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i64(buf: &[u8]) -> i64
+        ensures long_enough { 8 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 64 (specs.number Self-ByteOrder.BIG (take 8 buf.now)) }
+        panics_only_if { length buf.now < 8 }
+    {
+        i64::read(Self::BIG, front(buf, 8))
+    }
+
+    /// Reads a signed 128 bit integer from the first 16 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i128(buf: &[u8]) -> i128
+        ensures long_enough { 16 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 128 (specs.number Self-ByteOrder.BIG (take 16 buf.now)) }
+        panics_only_if { length buf.now < 16 }
+    {
+        i128::read(Self::BIG, front(buf, 16))
+    }
+
+    /// Reads an IEEE 754 single precision number from the first 4 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_f32(buf: &[u8]) -> f32
+        ensures long_enough { 4 ≤ length buf.now }
+        ensures value { result ≡ to_f32 (specs.number Self-ByteOrder.BIG (take 4 buf.now)) }
+        panics_only_if { length buf.now < 4 }
+    {
+        f32::read(Self::BIG, front(buf, 4))
+    }
+
+    /// Reads an IEEE 754 double precision number from the first 8 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_f64(buf: &[u8]) -> f64
+        ensures long_enough { 8 ≤ length buf.now }
+        ensures value { result ≡ to_f64 (specs.number Self-ByteOrder.BIG (take 8 buf.now)) }
+        panics_only_if { length buf.now < 8 }
+    {
+        f64::read(Self::BIG, front(buf, 8))
+    }
+
+    /// Reads an unsigned 24 bit integer from the first 3 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u24(buf: &[u8]) -> u32
+        ensures long_enough { 3 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 3 buf.now) }
+        panics_only_if { length buf.now < 3 }
+    {
+        uint::read_uint(Self::BIG, buf, 3) as u32
+    }
+
+    /// Reads an unsigned 48 bit integer from the first 6 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_u48(buf: &[u8]) -> u64
+        ensures long_enough { 6 ≤ length buf.now }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take 6 buf.now) }
+        panics_only_if { length buf.now < 6 }
+    {
+        uint::read_uint(Self::BIG, buf, 6)
+    }
+
+    /// Reads a signed 24 bit integer from the first 3 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i24(buf: &[u8]) -> i32
+        ensures long_enough { 3 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 24 (specs.number Self-ByteOrder.BIG (take 3 buf.now)) }
+        panics_only_if { length buf.now < 3 }
+    {
+        uint::extend_int(uint::read_uint(Self::BIG, buf, 3), 3) as i32
+    }
+
+    /// Reads a signed 48 bit integer from the first 6 bytes of `buf`. It panics if `buf` is shorter.
+    #[inline]
+    final fn read_i48(buf: &[u8]) -> i64
+        ensures long_enough { 6 ≤ length buf.now }
+        ensures value { result ≡ specs.signed 48 (specs.number Self-ByteOrder.BIG (take 6 buf.now)) }
+        panics_only_if { length buf.now < 6 }
+    {
+        uint::extend_int(uint::read_uint(Self::BIG, buf, 6), 6)
+    }
+
+    /// Reads an unsigned integer from the first `nbytes` bytes of `buf`. It panics if `nbytes` is 0 or more than
+    /// 8, or if `buf` is shorter than that.
+    #[inline]
+    final fn read_uint(buf: &[u8], nbytes: usize) -> u64
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (nbytes ≤ length buf.now) }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take nbytes buf.now) }
+        panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (length buf.now < nbytes) }
+    {
+        uint::read_uint(Self::BIG, buf, nbytes)
+    }
+
+    /// Reads a signed integer in two's complement from the first `nbytes` bytes of `buf`. It panics as
+    /// `read_uint` does.
+    #[inline]
+    final fn read_int(buf: &[u8], nbytes: usize) -> i64
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (nbytes ≤ length buf.now) }
+        ensures value { result ≡ specs.signed (8 * nbytes) (specs.number Self-ByteOrder.BIG (take nbytes buf.now)) }
+        panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (length buf.now < nbytes) }
+    {
+        uint::extend_int(uint::read_uint(Self::BIG, buf, nbytes), nbytes)
+    }
+
+    /// Reads an unsigned integer from the first `nbytes` bytes of `buf`. It panics if `nbytes` is 0 or more than
+    /// 16, or if `buf` is shorter than that.
+    #[inline]
+    final fn read_uint128(buf: &[u8], nbytes: usize) -> u128
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (nbytes ≤ length buf.now) }
+        ensures value { result ≡ specs.number Self-ByteOrder.BIG (take nbytes buf.now) }
+        panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (length buf.now < nbytes) }
+    {
+        uint::read_uint128(Self::BIG, buf, nbytes)
+    }
+
+    /// Reads a signed integer in two's complement from the first `nbytes` bytes of `buf`. It panics as
+    /// `read_uint128` does.
+    #[inline]
+    final fn read_int128(buf: &[u8], nbytes: usize) -> i128
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (nbytes ≤ length buf.now) }
+        ensures value { result ≡ specs.signed (8 * nbytes) (specs.number Self-ByteOrder.BIG (take nbytes buf.now)) }
+        panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (length buf.now < nbytes) }
+    {
+        uint::extend_int128(uint::read_uint128(Self::BIG, buf, nbytes), nbytes)
+    }
+
+    // ---- Writing a number
+
+    /// Writes an unsigned 16 bit integer to the first 2 bytes of `buf`, and leaves the rest. It panics if `buf`
+    /// is shorter.
+    #[inline]
+    final fn write_u16(buf: &mut [u8], n: u16)
+        ensures long_enough { 2 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 2 n ++ drop 2 buf.old }
+        panics_only_if { length buf.old < 2 }
+    {
+        n.write(Self::BIG, front_mut(buf, 2))
+    }
+
+    /// Writes an unsigned 32 bit integer to the first 4 bytes of `buf`, and leaves the rest. It panics if `buf`
+    /// is shorter.
+    #[inline]
+    final fn write_u32(buf: &mut [u8], n: u32)
+        ensures long_enough { 4 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 4 n ++ drop 4 buf.old }
+        panics_only_if { length buf.old < 4 }
+    {
+        n.write(Self::BIG, front_mut(buf, 4))
+    }
+
+    /// Writes an unsigned 64 bit integer to the first 8 bytes of `buf`, and leaves the rest. It panics if `buf`
+    /// is shorter.
+    #[inline]
+    final fn write_u64(buf: &mut [u8], n: u64)
+        ensures long_enough { 8 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 8 n ++ drop 8 buf.old }
+        panics_only_if { length buf.old < 8 }
+    {
+        n.write(Self::BIG, front_mut(buf, 8))
+    }
+
+    /// Writes an unsigned 128 bit integer to the first 16 bytes of `buf`, and leaves the rest. It panics if
+    /// `buf` is shorter.
+    #[inline]
+    final fn write_u128(buf: &mut [u8], n: u128)
+        ensures long_enough { 16 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 16 n ++ drop 16 buf.old }
+        panics_only_if { length buf.old < 16 }
+    {
+        n.write(Self::BIG, front_mut(buf, 16))
+    }
+
+    /// Writes a signed 16 bit integer in two's complement to the first 2 bytes of `buf`, and leaves the rest.
+    /// It panics if `buf` is shorter.
+    #[inline]
+    final fn write_i16(buf: &mut [u8], n: i16)
+        ensures long_enough { 2 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 2 (specs.unsigned 16 n) ++ drop 2 buf.old }
+        panics_only_if { length buf.old < 2 }
+    {
+        n.write(Self::BIG, front_mut(buf, 2))
+    }
+
+    /// Writes a signed 32 bit integer in two's complement to the first 4 bytes of `buf`, and leaves the rest.
+    /// It panics if `buf` is shorter.
+    #[inline]
+    final fn write_i32(buf: &mut [u8], n: i32)
+        ensures long_enough { 4 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 4 (specs.unsigned 32 n) ++ drop 4 buf.old }
+        panics_only_if { length buf.old < 4 }
+    {
+        n.write(Self::BIG, front_mut(buf, 4))
+    }
+
+    /// Writes a signed 64 bit integer in two's complement to the first 8 bytes of `buf`, and leaves the rest.
+    /// It panics if `buf` is shorter.
+    #[inline]
+    final fn write_i64(buf: &mut [u8], n: i64)
+        ensures long_enough { 8 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 8 (specs.unsigned 64 n) ++ drop 8 buf.old }
+        panics_only_if { length buf.old < 8 }
+    {
+        n.write(Self::BIG, front_mut(buf, 8))
+    }
+
+    /// Writes a signed 128 bit integer in two's complement to the first 16 bytes of `buf`, and leaves the rest.
+    /// It panics if `buf` is shorter.
+    #[inline]
+    final fn write_i128(buf: &mut [u8], n: i128)
+        ensures long_enough { 16 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 16 (specs.unsigned 128 n) ++ drop 16 buf.old }
+        panics_only_if { length buf.old < 16 }
+    {
+        n.write(Self::BIG, front_mut(buf, 16))
+    }
+
+    /// Writes an IEEE 754 single precision number to the first 4 bytes of `buf`, and leaves the rest. It panics
+    /// if `buf` is shorter.
+    #[inline]
+    final fn write_f32(buf: &mut [u8], n: f32)
+        ensures long_enough { 4 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 4 (of_f32 n) ++ drop 4 buf.old }
+        panics_only_if { length buf.old < 4 }
+    {
+        n.write(Self::BIG, front_mut(buf, 4))
+    }
+
+    /// Writes an IEEE 754 double precision number to the first 8 bytes of `buf`, and leaves the rest. It panics
+    /// if `buf` is shorter.
+    #[inline]
+    final fn write_f64(buf: &mut [u8], n: f64)
+        ensures long_enough { 8 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 8 (of_f64 n) ++ drop 8 buf.old }
+        panics_only_if { length buf.old < 8 }
+    {
+        n.write(Self::BIG, front_mut(buf, 8))
+    }
+
+    /// Writes an unsigned 24 bit integer to the first 3 bytes of `buf`. It panics if `buf` is shorter, or if `n`
+    /// has more than 24 bits.
+    #[inline]
+    final fn write_u24(buf: &mut [u8], n: u32)
+        ensures in_range { (3 ≤ length buf.old) × (n < 256 ^ 3) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 3 n ++ drop 3 buf.old }
+        panics_only_if { (length buf.old < 3) ⊎ (256 ^ 3 ≤ n) }
+    {
+        uint::write_uint(Self::BIG, buf, n as u64, 3)
+    }
+
+    /// Writes an unsigned 48 bit integer to the first 6 bytes of `buf`. It panics if `buf` is shorter, or if `n`
+    /// has more than 48 bits.
+    #[inline]
+    final fn write_u48(buf: &mut [u8], n: u64)
+        ensures in_range { (6 ≤ length buf.old) × (n < 256 ^ 6) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 6 n ++ drop 6 buf.old }
+        panics_only_if { (length buf.old < 6) ⊎ (256 ^ 6 ≤ n) }
+    {
+        uint::write_uint(Self::BIG, buf, n, 6)
+    }
+
+    /// Writes the low 3 bytes of `n` in two's complement to the first 3 bytes of `buf`. It panics if `buf` is
+    /// shorter. A number that needs more than 24 bits loses its high bits.
+    #[inline]
+    final fn write_i24(buf: &mut [u8], n: i32)
+        ensures long_enough { 3 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 3 (specs.unsigned 64 n) ++ drop 3 buf.old }
+        panics_only_if { length buf.old < 3 }
+    {
+        uint::low_uint(Self::BIG, buf, (n as i64).cast_unsigned(), 3)
+    }
+
+    /// Writes the low 6 bytes of `n` in two's complement to the first 6 bytes of `buf`. It panics if `buf` is
+    /// shorter. A number that needs more than 48 bits loses its high bits.
+    #[inline]
+    final fn write_i48(buf: &mut [u8], n: i64)
+        ensures long_enough { 6 ≤ length buf.old }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG 6 (specs.unsigned 64 n) ++ drop 6 buf.old }
+        panics_only_if { length buf.old < 6 }
+    {
+        uint::low_uint(Self::BIG, buf, n.cast_unsigned(), 6)
+    }
+
+    /// Writes an unsigned integer to the first `nbytes` bytes of `buf`. It panics if `nbytes` is 0 or more than
+    /// 8, if `buf` is shorter than that, or if `n` has more bytes than that.
+    #[inline]
+    final fn write_uint(buf: &mut [u8], n: u64, nbytes: usize)
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (n < 256 ^ nbytes) × (nbytes ≤ length buf.old) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG nbytes n ++ drop nbytes buf.old }
+        panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎ (length buf.old < nbytes) }
+    {
+        uint::write_uint(Self::BIG, buf, n, nbytes)
+    }
+
+    /// Writes the low `nbytes` bytes of `n` in two's complement to the first `nbytes` bytes of `buf`. It panics if
+    /// `nbytes` is 0 or more than 8, or if `buf` is shorter than that. A number that needs more bytes loses
+    /// its high bits, as in the Rust crate, whose documentation says that it panics.
+    #[inline]
+    final fn write_int(buf: &mut [u8], n: i64, nbytes: usize)
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 8) × (nbytes ≤ length buf.old) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG nbytes (specs.unsigned 64 n) ++ drop nbytes buf.old }
+        panics_only_if { (nbytes < 1) ⊎ (8 < nbytes) ⊎ (length buf.old < nbytes) }
+    {
+        uint::low_uint(Self::BIG, buf, n.cast_unsigned(), nbytes)
+    }
+
+    /// Writes an unsigned integer to the first `nbytes` bytes of `buf`. It panics if `nbytes` is 0 or more than
+    /// 16, if `buf` is shorter than that, or if `n` has more bytes than that.
+    #[inline]
+    final fn write_uint128(buf: &mut [u8], n: u128, nbytes: usize)
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (n < 256 ^ nbytes) × (nbytes ≤ length buf.old) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG nbytes n ++ drop nbytes buf.old }
+        panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (256 ^ nbytes ≤ n) ⊎ (length buf.old < nbytes) }
+    {
+        uint::write_uint128(Self::BIG, buf, n, nbytes)
+    }
+
+    /// Writes the low `nbytes` bytes of `n` in two's complement to the first `nbytes` bytes of `buf`. It panics if
+    /// `nbytes` is 0 or more than 16, or if `buf` is shorter than that. A number that needs more bytes loses
+    /// its high bits, as in the Rust crate, whose documentation says that it panics.
+    #[inline]
+    final fn write_int128(buf: &mut [u8], n: i128, nbytes: usize)
+        ensures in_range { (1 ≤ nbytes) × (nbytes ≤ 16) × (nbytes ≤ length buf.old) }
+        ensures value { buf.new ≡ specs.bytes Self-ByteOrder.BIG nbytes (specs.unsigned 128 n) ++ drop nbytes buf.old }
+        panics_only_if { (nbytes < 1) ⊎ (16 < nbytes) ⊎ (length buf.old < nbytes) }
+    {
+        uint::low_uint128(Self::BIG, buf, n.cast_unsigned(), nbytes)
+    }
+
+    // ---- Slices of numbers
+
+    /// Reads unsigned 16 bit integers from `src` into `dst`. It panics unless `src` has 2 bytes for each of them.
+    #[inline]
+    final fn read_u16_into(src: &[u8], dst: &mut [u16])
+        ensures same_size { length src.now ≡ 2 * length dst.old }
+        ensures value { dst.new ≡ specs.numbers Self-ByteOrder.BIG 2 (length dst.old) src.now }
+        panics_only_if { length src.now ≢ 2 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 2);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads unsigned 32 bit integers from `src` into `dst`. It panics unless `src` has 4 bytes for each of them.
+    #[inline]
+    final fn read_u32_into(src: &[u8], dst: &mut [u32])
+        ensures same_size { length src.now ≡ 4 * length dst.old }
+        ensures value { dst.new ≡ specs.numbers Self-ByteOrder.BIG 4 (length dst.old) src.now }
+        panics_only_if { length src.now ≢ 4 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 4);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads unsigned 64 bit integers from `src` into `dst`. It panics unless `src` has 8 bytes for each of them.
+    #[inline]
+    final fn read_u64_into(src: &[u8], dst: &mut [u64])
+        ensures same_size { length src.now ≡ 8 * length dst.old }
+        ensures value { dst.new ≡ specs.numbers Self-ByteOrder.BIG 8 (length dst.old) src.now }
+        panics_only_if { length src.now ≢ 8 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 8);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads unsigned 128 bit integers from `src` into `dst`. It panics unless `src` has 16 bytes for each of them.
+    #[inline]
+    final fn read_u128_into(src: &[u8], dst: &mut [u128])
+        ensures same_size { length src.now ≡ 16 * length dst.old }
+        ensures value { dst.new ≡ specs.numbers Self-ByteOrder.BIG 16 (length dst.old) src.now }
+        panics_only_if { length src.now ≢ 16 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 16);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads signed 16 bit integers from `src` into `dst`. It panics unless `src` has 2 bytes for each of them.
+    #[inline]
+    final fn read_i16_into(src: &[u8], dst: &mut [i16])
+        ensures same_size { length src.now ≡ 2 * length dst.old }
+        ensures value { dst.new ≡ map (specs.signed 16) (specs.numbers Self-ByteOrder.BIG 2 (length dst.old) src.now) }
+        panics_only_if { length src.now ≢ 2 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 2);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads signed 32 bit integers from `src` into `dst`. It panics unless `src` has 4 bytes for each of them.
+    #[inline]
+    final fn read_i32_into(src: &[u8], dst: &mut [i32])
+        ensures same_size { length src.now ≡ 4 * length dst.old }
+        ensures value { dst.new ≡ map (specs.signed 32) (specs.numbers Self-ByteOrder.BIG 4 (length dst.old) src.now) }
+        panics_only_if { length src.now ≢ 4 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 4);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads signed 64 bit integers from `src` into `dst`. It panics unless `src` has 8 bytes for each of them.
+    #[inline]
+    final fn read_i64_into(src: &[u8], dst: &mut [i64])
+        ensures same_size { length src.now ≡ 8 * length dst.old }
+        ensures value { dst.new ≡ map (specs.signed 64) (specs.numbers Self-ByteOrder.BIG 8 (length dst.old) src.now) }
+        panics_only_if { length src.now ≢ 8 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 8);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads signed 128 bit integers from `src` into `dst`. It panics unless `src` has 16 bytes for each of them.
+    #[inline]
+    final fn read_i128_into(src: &[u8], dst: &mut [i128])
+        ensures same_size { length src.now ≡ 16 * length dst.old }
+        ensures value {
+            dst.new ≡ map (specs.signed 128) (specs.numbers Self-ByteOrder.BIG 16 (length dst.old) src.now)
+        }
+        panics_only_if { length src.now ≢ 16 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 16);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads IEEE 754 single precision numbers from `src` into `dst`. It panics unless `src` has 4 bytes for
+    /// each of them.
+    #[inline]
+    final fn read_f32_into(src: &[u8], dst: &mut [f32])
+        ensures same_size { length src.now ≡ 4 * length dst.old }
+        ensures value { dst.new ≡ map to_f32 (specs.numbers Self-ByteOrder.BIG 4 (length dst.old) src.now) }
+        panics_only_if { length src.now ≢ 4 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 4);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Reads IEEE 754 double precision numbers from `src` into `dst`. It panics unless `src` has 8 bytes for
+    /// each of them.
+    #[inline]
+    final fn read_f64_into(src: &[u8], dst: &mut [f64])
+        ensures same_size { length src.now ≡ 8 * length dst.old }
+        ensures value { dst.new ≡ map to_f64 (specs.numbers Self-ByteOrder.BIG 8 (length dst.old) src.now) }
+        panics_only_if { length src.now ≢ 8 * length dst.old }
+    {
+        slices::check(src.len(), dst.len(), 8);
+        slices::read_into(Self::BIG, src, dst)
+    }
+
+    /// Writes unsigned 16 bit integers from `src` into `dst`. It panics unless `dst` has 2 bytes for each of them.
+    #[inline]
+    final fn write_u16_into(src: &[u16], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 2 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 2 src.now }
+        panics_only_if { length dst.old ≢ 2 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 2);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes unsigned 32 bit integers from `src` into `dst`. It panics unless `dst` has 4 bytes for each of them.
+    #[inline]
+    final fn write_u32_into(src: &[u32], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 4 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 4 src.now }
+        panics_only_if { length dst.old ≢ 4 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 4);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes unsigned 64 bit integers from `src` into `dst`. It panics unless `dst` has 8 bytes for each of them.
+    #[inline]
+    final fn write_u64_into(src: &[u64], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 8 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 8 src.now }
+        panics_only_if { length dst.old ≢ 8 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 8);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes unsigned 128 bit integers from `src` into `dst`. It panics unless `dst` has 16 bytes for each of them.
+    #[inline]
+    final fn write_u128_into(src: &[u128], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 16 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 16 src.now }
+        panics_only_if { length dst.old ≢ 16 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 16);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes signed 8 bit integers from `src` into `dst`. It panics unless `dst` has 1 byte for each of them.
+    #[inline]
+    final fn write_i8_into(src: &[i8], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 1 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 1 (map (specs.unsigned 8) src.now) }
+        panics_only_if { length dst.old ≢ 1 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 1);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes signed 16 bit integers from `src` into `dst`. It panics unless `dst` has 2 bytes for each of them.
+    #[inline]
+    final fn write_i16_into(src: &[i16], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 2 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 2 (map (specs.unsigned 16) src.now) }
+        panics_only_if { length dst.old ≢ 2 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 2);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes signed 32 bit integers from `src` into `dst`. It panics unless `dst` has 4 bytes for each of them.
+    #[inline]
+    final fn write_i32_into(src: &[i32], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 4 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 4 (map (specs.unsigned 32) src.now) }
+        panics_only_if { length dst.old ≢ 4 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 4);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes signed 64 bit integers from `src` into `dst`. It panics unless `dst` has 8 bytes for each of them.
+    #[inline]
+    final fn write_i64_into(src: &[i64], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 8 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 8 (map (specs.unsigned 64) src.now) }
+        panics_only_if { length dst.old ≢ 8 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 8);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes signed 128 bit integers from `src` into `dst`. It panics unless `dst` has 16 bytes for each of them.
+    #[inline]
+    final fn write_i128_into(src: &[i128], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 16 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 16 (map (specs.unsigned 128) src.now) }
+        panics_only_if { length dst.old ≢ 16 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 16);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes IEEE 754 single precision numbers from `src` into `dst`. It panics unless `dst` has 4 bytes for
+    /// each of them.
+    #[inline]
+    final fn write_f32_into(src: &[f32], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 4 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 4 (map of_f32 src.now) }
+        panics_only_if { length dst.old ≢ 4 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 4);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Writes IEEE 754 double precision numbers from `src` into `dst`. It panics unless `dst` has 8 bytes for
+    /// each of them.
+    #[inline]
+    final fn write_f64_into(src: &[f64], dst: &mut [u8])
+        ensures same_size { length dst.old ≡ 8 * length src.now }
+        ensures value { dst.new ≡ specs.all_bytes Self-ByteOrder.BIG 8 (map of_f64 src.now) }
+        panics_only_if { length dst.old ≢ 8 * length src.now }
+    {
+        slices::check(dst.len(), src.len(), 8);
+        slices::write_into(Self::BIG, src, dst)
+    }
+
+    /// Puts unsigned 16 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes,
+    /// since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_u16(numbers: &mut [u16])
+        ensures { numbers.new ≡ cond Self-ByteOrder.BIG (map (specs.swapped 2) numbers.old) numbers.old }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts unsigned 32 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes,
+    /// since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_u32(numbers: &mut [u32])
+        ensures { numbers.new ≡ cond Self-ByteOrder.BIG (map (specs.swapped 4) numbers.old) numbers.old }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts unsigned 64 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes,
+    /// since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_u64(numbers: &mut [u64])
+        ensures { numbers.new ≡ cond Self-ByteOrder.BIG (map (specs.swapped 8) numbers.old) numbers.old }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts unsigned 128 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes,
+    /// since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_u128(numbers: &mut [u128])
+        ensures { numbers.new ≡ cond Self-ByteOrder.BIG (map (specs.swapped 16) numbers.old) numbers.old }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts signed 16 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes, since
+    /// that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_i16(numbers: &mut [i16])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. specs.signed 16 (specs.swapped 2 (specs.unsigned 16 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts signed 32 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes, since
+    /// that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_i32(numbers: &mut [i32])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. specs.signed 32 (specs.swapped 4 (specs.unsigned 32 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts signed 64 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes, since
+    /// that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_i64(numbers: &mut [i64])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. specs.signed 64 (specs.swapped 8 (specs.unsigned 64 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts signed 128 bit integers in this order of bytes in memory. For `LittleEndian` nothing changes, since
+    /// that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_i128(numbers: &mut [i128])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. specs.signed 128 (specs.swapped 16 (specs.unsigned 128 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts IEEE 754 single precision numbers in this order of bytes in memory. For `LittleEndian` nothing
+    /// changes, since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_f32(numbers: &mut [f32])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. to_f32 (specs.swapped 4 (of_f32 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+
+    /// Puts IEEE 754 double precision numbers in this order of bytes in memory. For `LittleEndian` nothing
+    /// changes, since that is the
+    /// machine's own order, and for `BigEndian` the bytes of each number are reversed.
+    #[inline]
+    final fn from_slice_f64(numbers: &mut [f64])
+        ensures {
+            numbers.new
+            ≡ cond Self-ByteOrder.BIG
+                (map (λ n. to_f64 (specs.swapped 8 (of_f64 n))) numbers.old)
+                numbers.old
+        }
+    {
+        if Self::BIG {
+            slices::swap_all(numbers);
+        }
+    }
+}
+
+/// The highest byte comes first. The type has no values, and only names the order.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum BigEndian {}
+
+impl Default for BigEndian {
+    /// Always panics, as in the Rust crate: there is no value to give.
+    fn default() -> BigEndian
+        panics_only_if { ⊤ }
+    {
+        panic!("BigEndian default")
+    }
+}
+
+/// A short name for `BigEndian`.
+pub type BE = BigEndian;
+
+/// The lowest byte comes first. The type has no values, and only names the order.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LittleEndian {}
+
+impl Default for LittleEndian {
+    /// Always panics, as in the Rust crate: there is no value to give.
+    fn default() -> LittleEndian
+        panics_only_if { ⊤ }
+    {
+        panic!("LittleEndian default")
+    }
+}
+
+/// A short name for `LittleEndian`.
+pub type LE = LittleEndian;
+
+/// The order of the internet's protocols, which is big-endian.
+pub type NetworkEndian = BigEndian;
+
+/// The order of the machine, which is little-endian on every machine that Rattle builds for.
+pub type NativeEndian = LittleEndian;
+
+impl ByteOrder for BigEndian {
+    const BIG: bool = true;
+}
+
+impl ByteOrder for LittleEndian {
+    const BIG: bool = false;
+}

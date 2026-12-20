@@ -1,0 +1,32 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.byteorder.specs use bytes, number
+from Rattle.byteorder.specs.Lemmas use length-bytes, number-bytes
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use through_some-returns-goal
+from native.List use drop, replicate, take, take_left
+from std.Bool use true
+from std.List use List, ◌++◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- This proves `through`, whose four bytes the tactic can count.
+pub ruleset default_tactic = (auto)
+
+-- With any number of bytes, the library's contracts and its lemma say it: what `write_uint` wrote is the bytes of
+-- `n`, what `read_uint` read is their number, and that is `n` since it fits.
+pub through_some-returns {𝓁} : through_some-returns-goal {𝓁}
+through_some-returns known =
+    let count = known.args.nbytes in
+    let n = known.args.n in
+    let written = bytes true count n in
+    let rest : List ℕ = drop count (replicate 8 0) in
+    let first : take count known.borrow-write_uint.new ≡ written =
+      ap (take count) known.write_uint.ensures.value
+      ∙ ap (λ k. take k (written ++ rest)) (sym (length-bytes true count n))
+      ∙ take_left written rest in
+    known.read_uint.ensures.value ∙ ap (number true) first ∙ number-bytes true count n known.requires.2

@@ -1,0 +1,12 @@
+{
+  "name": "byteorder-rattle",
+  "version": "0.1.0",
+  "description": "Use byteorder-rattle, proved big-endian and little-endian numbers for Rattle: which number the bytes stand for, which bytes a number becomes, and when a call panics.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/byteorder-rattle",
+  "repository": "https://github.com/jiayaoqijia/byteorder-rattle"
+}

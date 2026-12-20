@@ -1,0 +1,525 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for `io`: what a reader gave is what the contract says, and only the reader or the writer panics.
+from RattleGenerated.Prelude use ThisTarget
+mod Streams ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌≤◌
+from Rattle.byteorder.crate.needs use
+    io-ReadBytesExt-read_f32-read_exact-allowed-goal, io-ReadBytesExt-read_f64-read_exact-allowed-goal,
+    io-ReadBytesExt-read_i128-read_exact-allowed-goal, io-ReadBytesExt-read_i16-read_exact-allowed-goal,
+    io-ReadBytesExt-read_i24-read_exact-allowed-goal, io-ReadBytesExt-read_i32-read_exact-allowed-goal,
+    io-ReadBytesExt-read_i48-read_exact-allowed-goal, io-ReadBytesExt-read_i64-read_exact-allowed-goal,
+    io-ReadBytesExt-read_i8-read_exact-allowed-goal, io-ReadBytesExt-read_i8-returns-goal,
+    io-ReadBytesExt-read_i8-returns-in_err-read_exact-goal, io-ReadBytesExt-read_int-read_exact-allowed-goal,
+    io-ReadBytesExt-read_int-returns-goal, io-ReadBytesExt-read_int-returns-in_err-read_exact-goal,
+    io-ReadBytesExt-read_int128-read_exact-allowed-goal, io-ReadBytesExt-read_int128-returns-goal,
+    io-ReadBytesExt-read_int128-returns-in_err-read_exact-goal, io-ReadBytesExt-read_u128-read_exact-allowed-goal,
+    io-ReadBytesExt-read_u16-read_exact-allowed-goal, io-ReadBytesExt-read_u24-read_exact-allowed-goal,
+    io-ReadBytesExt-read_u32-read_exact-allowed-goal, io-ReadBytesExt-read_u48-read_exact-allowed-goal,
+    io-ReadBytesExt-read_u64-read_exact-allowed-goal, io-ReadBytesExt-read_u8-read_exact-allowed-goal,
+    io-ReadBytesExt-read_u8-returns-goal, io-ReadBytesExt-read_u8-returns-in_err-read_exact-goal,
+    io-ReadBytesExt-read_uint-read_exact-allowed-goal, io-ReadBytesExt-read_uint-returns-goal,
+    io-ReadBytesExt-read_uint-returns-in_err-read_exact-goal, io-ReadBytesExt-read_uint128-read_exact-allowed-goal,
+    io-ReadBytesExt-read_uint128-returns-goal, io-ReadBytesExt-read_uint128-returns-in_err-read_exact-goal,
+    io-WriteBytesExt-write_f32-write_all-allowed-goal, io-WriteBytesExt-write_f64-write_all-allowed-goal,
+    io-WriteBytesExt-write_i128-write_all-allowed-goal, io-WriteBytesExt-write_i16-write_all-allowed-goal,
+    io-WriteBytesExt-write_i24-write_all-allowed-goal, io-WriteBytesExt-write_i32-write_all-allowed-goal,
+    io-WriteBytesExt-write_i48-write_all-allowed-goal, io-WriteBytesExt-write_i64-write_all-allowed-goal,
+    io-WriteBytesExt-write_i8-write_all-allowed-goal, io-WriteBytesExt-write_int-write_all-allowed-goal,
+    io-WriteBytesExt-write_int128-returns-goal, io-WriteBytesExt-write_int128-write_all-allowed-goal,
+    io-WriteBytesExt-write_u128-write_all-allowed-goal, io-WriteBytesExt-write_u16-write_all-allowed-goal,
+    io-WriteBytesExt-write_u24-write_all-allowed-goal, io-WriteBytesExt-write_u32-write_all-allowed-goal,
+    io-WriteBytesExt-write_u48-write_all-allowed-goal, io-WriteBytesExt-write_u64-write_all-allowed-goal,
+    io-WriteBytesExt-write_u8-write_all-allowed-goal, io-WriteBytesExt-write_uint-write_all-allowed-goal,
+    io-WriteBytesExt-write_uint128-returns-goal, io-WriteBytesExt-write_uint128-write_all-allowed-goal
+from Rattle.byteorder.crate.proofs.Uints use of_little-same
+from Rattle.byteorder.specs use bytes, number, of_little, signed, unsigned
+from Rattle.byteorder.specs.Lemmas use length-bytes
+from Rattle.byteorder.specs.Streams use Reads
+from Rattle.std.contracts use string-String-read-Hidden
+from Rattle.std.specs.System.Io.Streams use Reading
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use drop, length, length-replicate, replicate, take, take_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What a reader gave
+
+one-zero : ◌≡◌ {A = List ℕ} [ 0 ] (replicate 1 0)
+unfolding replicate
+one-zero = refl
+
+take-zeros : (k m : ℕ) → k ≤ m → take {A = ℕ} k (replicate m 0) ≡ replicate k 0
+unfolding replicate
+take-zeros zero _ _ = refl
+take-zeros (suc k) zero fits = absurd (omega fits)
+take-zeros (suc k) (suc m) fits = ap (λ it. 0 ∷ it) (take-zeros k m (omega fits))
+
+-- The first bytes of a buffer after a number was written there.
+part-written : (k : ℕ) (written old new part : List ℕ)
+    → length written ≡ k
+    → new ≡ written ++ drop k old
+    → part ≡ take k new
+    → part ≡ written
+part-written k written old new part size joined front =
+    front
+    ∙ ap (take k) joined
+    ∙ ap (λ j. take j (written ++ drop k old)) (sym size)
+    ∙ take_left written (drop k old)
+
+mod _ {S A : Type 0} (reads : Reading S (Unit {0})) (count : ℕ) (value : List ℕ → A) (before after : S) where
+  read-ok : (old new : List ℕ) (result : Result (Unit {0}) ℕ) (n : A)
+      → reads before old new result after
+      → result ≡ Ok tt
+      → old ≡ replicate count 0
+      → length new ≡ count
+      → n ≡ value new
+      → Reads reads count value before (Ok n) after
+  read-ok old new result n gave is zeros size same =
+      (new, size,
+        subst (λ it. reads before it new (Ok tt) after) zeros (subst (λ it. reads before old new it after) is gave),
+        same)
+
+  read-err : (old new : List ℕ) (result : Result (Unit {0}) ℕ) (error : ℕ)
+      → reads before old new result after
+      → result ≡ Err error
+      → old ≡ replicate count 0
+      → length new ≡ count
+      → Reads reads count value before (Err error) after
+  read-err old new result error gave is zeros size =
+      (new, size,
+        subst (λ it. reads before it new (Err error) after) zeros
+          (subst (λ it. reads before old new it after) is gave))
+
+-- The same when the reader filled the first `count` bytes of `most` zeros.
+mod _ {S A : Type 0} (reads : Reading S (Unit {0})) (count most : ℕ) (value : List ℕ → A) (before after : S) where
+  part-ok : (old new whole : List ℕ) (result : Result (Unit {0}) ℕ) (n : A)
+      → reads before old new result after
+      → result ≡ Ok tt
+      → count ≤ length {A = ℕ} (replicate most 0)
+      → old ≡ take count (replicate most 0)
+      → length new ≡ length old
+      → whole ≡ new ++ drop count (replicate most 0)
+      → n ≡ value (take count whole)
+      → Reads reads count value before (Ok n) after
+  part-ok old new whole result n gave is fits front size joined same =
+      let zeros : old ≡ replicate count 0 =
+        front ∙ take-zeros count most (omega (fits, length-replicate {A = ℕ} most 0)) in
+      let counted : length new ≡ count = size ∙ ap length zeros ∙ length-replicate {A = ℕ} count 0 in
+      let first : take count whole ≡ new =
+        ap (take count) joined
+        ∙ ap (λ k. take k (new ++ drop count (replicate most 0))) (sym counted)
+        ∙ take_left new (drop count (replicate most 0)) in
+      read-ok reads count value before after old new result n gave is zeros counted (same ∙ ap value first)
+
+  part-err : (old new : List ℕ) (result : Result (Unit {0}) ℕ) (error : ℕ)
+      → reads before old new result after
+      → result ≡ Err error
+      → count ≤ length {A = ℕ} (replicate most 0)
+      → old ≡ take count (replicate most 0)
+      → length new ≡ length old
+      → Reads reads count value before (Err error) after
+  part-err old new result error gave is fits front size =
+      let zeros : old ≡ replicate count 0 =
+        front ∙ take-zeros count most (omega (fits, length-replicate {A = ℕ} most 0)) in
+      read-err reads count value before after old new result error gave is zeros
+        (size ∙ ap length zeros ∙ length-replicate {A = ℕ} count 0)
+
+-- ---- Only the reader panics
+
+pub io-ReadBytesExt-read_u8-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u8-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u8-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i8-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i8-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i8-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u16-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u16-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u16-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i16-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i16-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i16-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u24-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u24-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u24-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i24-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i24-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i24-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u32-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u32-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u32-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i32-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i32-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i32-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u48-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u48-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u48-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i48-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i48-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i48-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u64-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u64-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u64-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i64-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i64-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i64-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_u128-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u128-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_u128-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_i128-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i128-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_i128-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_uint-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_uint-read_exact-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-ReadBytesExt-read_int-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_int-read_exact-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-ReadBytesExt-read_uint128-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint128-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_uint128-read_exact-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-ReadBytesExt-read_int128-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int128-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_int128-read_exact-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-ReadBytesExt-read_f32-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_f32-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_f32-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-ReadBytesExt-read_f64-read_exact-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_f64-read_exact-allowed-goal {𝓁}
+io-ReadBytesExt-read_f64-read_exact-allowed _ _ cause =
+    (_, _, cause)
+
+-- ---- Only the writer panics
+
+pub io-WriteBytesExt-write_u8-write_all-allowed {𝓁} : io-WriteBytesExt-write_u8-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u8-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_i8-write_all-allowed {𝓁} : io-WriteBytesExt-write_i8-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i8-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u16-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u16-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u16-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_i16-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i16-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i16-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u24-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u24-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u24-write_all-allowed _ _ cause =
+    inr (_, _, cause)
+
+pub io-WriteBytesExt-write_i24-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i24-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i24-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u32-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u32-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u32-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_i32-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i32-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i32-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u48-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u48-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u48-write_all-allowed _ _ cause =
+    inr (_, _, cause)
+
+pub io-WriteBytesExt-write_i48-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i48-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i48-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u64-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u64-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u64-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_i64-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i64-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i64-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_u128-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_u128-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_u128-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_i128-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_i128-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_i128-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_uint-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_uint-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_uint-write_all-allowed _ _ cause =
+    inr (inr (inr (_, _, cause)))
+
+pub io-WriteBytesExt-write_int-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_int-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_int-write_all-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-WriteBytesExt-write_uint128-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_uint128-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_uint128-write_all-allowed _ _ cause =
+    inr (inr (inr (_, _, cause)))
+
+pub io-WriteBytesExt-write_int128-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_int128-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_int128-write_all-allowed _ _ cause =
+    inr (inr (_, _, cause))
+
+pub io-WriteBytesExt-write_f32-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_f32-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_f32-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+pub io-WriteBytesExt-write_f64-write_all-allowed {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_f64-write_all-allowed-goal {𝓁}
+io-WriteBytesExt-write_f64-write_all-allowed _ _ cause =
+    (_, _, cause)
+
+-- ---- One byte
+
+pub io-ReadBytesExt-read_u8-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u8-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_u8-returns-in_err-read_exact generics known =
+    read-err generics.Self-Read.read_exact_gives 1 of_little
+      known.args.self.old known.args.self.new [ 0 ] known.borrow-read_exact.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value
+      known.in_err-read_exact.is one-zero known.ranges-returned-buf.buf-length
+
+pub io-ReadBytesExt-read_u8-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_u8-returns-goal {𝓁}
+io-ReadBytesExt-read_u8-returns generics known =
+    read-ok generics.Self-Read.read_exact_gives 1 of_little
+      known.args.self.old known.args.self.new [ 0 ] known.borrow-read_exact.new known.read_exact.result
+      known.from_le_bytes.result known.read_exact.ensures.value
+      known.in_ok-read_exact.is one-zero known.ranges-returned-buf.buf-length
+      (known.from_le_bytes.ensures.value.0 ∙ of_little-same known.borrow-read_exact.new)
+
+pub io-ReadBytesExt-read_i8-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i8-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_i8-returns-in_err-read_exact generics known =
+    read-err generics.Self-Read.read_exact_gives 1 (λ bytes. signed 8 (of_little bytes))
+      known.args.self.old known.args.self.new [ 0 ] known.borrow-read_exact.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value
+      known.in_err-read_exact.is one-zero known.ranges-returned-buf.buf-length
+
+pub io-ReadBytesExt-read_i8-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_i8-returns-goal {𝓁}
+io-ReadBytesExt-read_i8-returns generics known =
+    read-ok generics.Self-Read.read_exact_gives 1 (λ bytes. signed 8 (of_little bytes))
+      known.args.self.old known.args.self.new [ 0 ] known.borrow-read_exact.new known.read_exact.result
+      known.from_le_bytes.result known.read_exact.ensures.value
+      known.in_ok-read_exact.is one-zero known.ranges-returned-buf.buf-length
+      (known.from_le_bytes.ensures.value ∙ ap (signed 8) (of_little-same known.borrow-read_exact.new))
+
+-- ---- A chosen number of bytes
+
+pub io-ReadBytesExt-read_uint-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_uint-returns-in_err-read_exact generics known =
+    part-err generics.Self-Read.read_exact_gives known.args.nbytes 8
+      (number generics.T-ByteOrder.BIG)
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value known.in_err-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+
+pub io-ReadBytesExt-read_uint-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint-returns-goal {𝓁}
+io-ReadBytesExt-read_uint-returns generics known =
+    part-ok generics.Self-Read.read_exact_gives known.args.nbytes 8
+      (number generics.T-ByteOrder.BIG)
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.borrow-front_mut.new
+      known.read_exact.result known.read_uint.result known.read_exact.ensures.value known.in_ok-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+      (known.front_mut.ensures.value.1 ∙ ap (λ it. it ++ drop known.args.nbytes (replicate 8 0)) known.end-value)
+      known.read_uint.ensures.value
+
+pub io-ReadBytesExt-read_int-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_int-returns-in_err-read_exact generics known =
+    part-err generics.Self-Read.read_exact_gives known.args.nbytes 8
+      (λ bytes. signed (8 * known.args.nbytes) (number generics.T-ByteOrder.BIG bytes))
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value known.in_err-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+
+pub io-ReadBytesExt-read_int-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int-returns-goal {𝓁}
+io-ReadBytesExt-read_int-returns generics known =
+    part-ok generics.Self-Read.read_exact_gives known.args.nbytes 8
+      (λ bytes. signed (8 * known.args.nbytes) (number generics.T-ByteOrder.BIG bytes))
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.borrow-front_mut.new
+      known.read_exact.result known.read_int.result known.read_exact.ensures.value known.in_ok-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+      (known.front_mut.ensures.value.1 ∙ ap (λ it. it ++ drop known.args.nbytes (replicate 8 0)) known.end-value)
+      known.read_int.ensures.value
+
+pub io-ReadBytesExt-read_uint128-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint128-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_uint128-returns-in_err-read_exact generics known =
+    part-err generics.Self-Read.read_exact_gives known.args.nbytes 16
+      (number generics.T-ByteOrder.BIG)
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value known.in_err-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+
+pub io-ReadBytesExt-read_uint128-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_uint128-returns-goal {𝓁}
+io-ReadBytesExt-read_uint128-returns generics known =
+    part-ok generics.Self-Read.read_exact_gives known.args.nbytes 16
+      (number generics.T-ByteOrder.BIG)
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.borrow-front_mut.new
+      known.read_exact.result known.read_uint128.result known.read_exact.ensures.value known.in_ok-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+      (known.front_mut.ensures.value.1 ∙ ap (λ it. it ++ drop known.args.nbytes (replicate 16 0)) known.end-value)
+      known.read_uint128.ensures.value
+
+pub io-ReadBytesExt-read_int128-returns-in_err-read_exact {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int128-returns-in_err-read_exact-goal {𝓁}
+io-ReadBytesExt-read_int128-returns-in_err-read_exact generics known =
+    part-err generics.Self-Read.read_exact_gives known.args.nbytes 16
+      (λ bytes. signed (8 * known.args.nbytes) (number generics.T-ByteOrder.BIG bytes))
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.read_exact.result
+      known.in_err-read_exact.field-0 known.read_exact.ensures.value known.in_err-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+
+pub io-ReadBytesExt-read_int128-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-ReadBytesExt-read_int128-returns-goal {𝓁}
+io-ReadBytesExt-read_int128-returns generics known =
+    part-ok generics.Self-Read.read_exact_gives known.args.nbytes 16
+      (λ bytes. signed (8 * known.args.nbytes) (number generics.T-ByteOrder.BIG bytes))
+      known.args.self.old known.args.self.new known.front_mut.result.old known.borrow.new known.borrow-front_mut.new
+      known.read_exact.result known.read_int128.result known.read_exact.ensures.value known.in_ok-read_exact.is
+      known.front_mut.ensures.long_enough known.front_mut.ensures.value.0 known.borrow.length
+      (known.front_mut.ensures.value.1 ∙ ap (λ it. it ++ drop known.args.nbytes (replicate 16 0)) known.end-value)
+      known.read_int128.ensures.value
+
+-- ---- A chosen number of bytes to a writer
+
+pub io-WriteBytesExt-write_uint128-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_uint128-returns-goal {𝓁}
+io-WriteBytesExt-write_uint128-returns generics known =
+    let count = known.args.nbytes in
+    let written = bytes generics.T-ByteOrder.BIG count known.args.n in
+    subst (λ it. generics.Self-Write.write_all_gives known.args.self.old it known.write_all.result known.args.self.new)
+      (part-written count written (replicate 16 0) known.borrow-write_uint128.new known.front.result.now
+        (length-bytes generics.T-ByteOrder.BIG count known.args.n)
+        known.write_uint128.ensures.value known.front.ensures.value)
+      known.write_all.ensures.value
+
+pub io-WriteBytesExt-write_int128-returns {𝓁} :
+    ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄
+    → io-WriteBytesExt-write_int128-returns-goal {𝓁}
+io-WriteBytesExt-write_int128-returns generics known =
+    let count = known.args.nbytes in
+    let written = bytes generics.T-ByteOrder.BIG count (unsigned 128 known.args.n) in
+    subst (λ it. generics.Self-Write.write_all_gives known.args.self.old it known.write_all.result known.args.self.new)
+      (part-written count written (replicate 16 0) known.borrow-write_int128.new known.front.result.now
+        (length-bytes generics.T-ByteOrder.BIG count (unsigned 128 known.args.n))
+        known.write_int128.ensures.value known.front.ensures.value)
+      known.write_all.ensures.value

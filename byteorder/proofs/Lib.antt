@@ -1,0 +1,198 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Examples
+pub mod Lists
+pub mod Orders
+pub mod Slices
+pub mod Uints
+pub mod Signs
+pub mod Streams
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.byteorder.crate.needs use
+    slices-read_into-loop-i-preserved-goal, slices-read_into-returns-goal, slices-swap_all-loop-i-preserved-goal,
+    slices-swap_all-returns-goal, slices-write_into-loop-i-preserved-goal, slices-write_into-returns-goal,
+    uint-low_uint128-returns-goal, uint-read_uint128-low-preserved-goal,
+    uint-read_uint128-overflow_add-value-else-big-goal, uint-read_uint128-overflow_add-value-goal,
+    uint-read_uint128-overflow_mul-value-else-big-goal, uint-read_uint128-overflow_mul-value-goal,
+    uint-extend_int128-returns-goal, uint-write_uint128-panic!abort-allowed-goal,
+    uint-write_uint128-returns-clause-in_range-goal
+from Rattle.byteorder.crate.proofs.Lists use all-put, map-one
+from Rattle.byteorder.crate.proofs.Slices use next-place, read-one, write-done, write-one
+from Rattle.byteorder.crate.proofs.Signs use extended
+from Rattle.byteorder.crate.proofs.Uints use few-bytes, low-big, low-little, low-step, more-bytes, next-below
+from Rattle.byteorder.specs use all_bytes, bytes, number, numbers, signed, swapped
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleIntegers.Integer use floor_div
+from native.List use drop, length, set, take, take_of_length-le
+from std.List use List, map, map-id, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, map-id)
+
+-- ---- Slices
+
+pub slices-read_into-loop-i-preserved {𝓁} : slices-read_into-loop-i-preserved-goal {𝓁}
+slices-read_into-loop-i-preserved generics known =
+    let size = generics.N-Number.SIZE in
+    let of = generics.N-Number.of in
+    let i = known.loop-i.i in
+    let old = known.args.dst.old in
+    let src = known.args.src.now in
+    let kept = known.loop-i.invariant in
+    let fits : i < length old =
+      omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.dst-keeps_length) in
+    let at = known.loop-i.at in
+    let read : known.read-dst.result ≡ of (number known.args.big (drop at (take (at + size) src))) =
+      known.read-dst.ensures.value ∙ ap (λ it. of (number known.args.big it)) known.index.ensures.value in
+    (omega (fits, known.i.is),
+      next-place size i known.loop-i.at known.at.result known.i.result kept.1 known.at.is known.i.is,
+      read-one of known.args.big size i known.loop-i.at src old known.loop-i.dst known.read-dst.result fits kept.1
+        kept.2 read
+      ∙ ap (λ k. map of (numbers known.args.big size k src) ++ drop k old) (sym known.i.is))
+
+pub slices-read_into-returns {𝓁} : slices-read_into-returns-goal {𝓁}
+slices-read_into-returns generics known =
+    let size = generics.N-Number.SIZE in
+    let of = generics.N-Number.of in
+    let old = known.args.dst.old in
+    let kept = known.loop-i.invariant in
+    let all : known.loop-i.i ≡ length old =
+      omega (kept.0, known.loop-i-test.is, known.len.ensures.value, known.loop-i.dst-keeps_length) in
+    known.end-dst ∙ kept.2
+    ∙ all-put (map of (numbers known.args.big size known.loop-i.i known.args.src.now)) old known.loop-i.i (omega all)
+    ∙ ap (λ k. map of (numbers known.args.big size k known.args.src.now)) all
+
+pub slices-write_into-loop-i-preserved {𝓁} : slices-write_into-loop-i-preserved-goal {𝓁}
+slices-write_into-loop-i-preserved generics known =
+    let size = generics.N-Number.SIZE in
+    let bits = generics.N-Number.bits in
+    let i = known.loop-i.i in
+    let at = known.loop-i.at in
+    let src = known.args.src.now in
+    let kept = known.loop-i.invariant in
+    let fits : i < length src = omega (known.loop-i-test.is, known.len.ensures.value) in
+    let lent = known.index.ensures.value in
+    (omega (fits, known.i.is),
+      next-place size i at known.at.result known.i.result kept.1 known.at.is known.i.is,
+      write-one bits known.args.big size i at src known.element-src.value known.args.dst.old known.loop-i.dst
+        known.index.result.new known.borrow-index.new kept.1 fits known.element-src.is kept.2
+        (known.end-value ∙ known.write.ensures.value) lent.1
+      ∙ ap₂ (λ k place. all_bytes known.args.big size (map bits (take k src)) ++ drop place known.args.dst.old)
+          (sym known.i.is) (sym known.at.is))
+
+pub slices-write_into-returns {𝓁} : slices-write_into-returns-goal {𝓁}
+slices-write_into-returns generics known =
+    let kept = known.loop-i.invariant in
+    known.end-dst ∙ kept.2
+    ∙ write-done generics.N-Number.bits known.args.big generics.N-Number.SIZE known.loop-i.i known.loop-i.at
+        known.args.src.now known.args.dst.old known.requires kept.1 kept.0
+        (omega (known.loop-i-test.is, known.len.ensures.value))
+
+pub slices-swap_all-loop-i-preserved {𝓁} : slices-swap_all-loop-i-preserved-goal {𝓁}
+slices-swap_all-loop-i-preserved generics known =
+    let size = generics.N-Number.SIZE in
+    let f = λ (n : generics.N.Value). generics.N-Number.of (swapped size (generics.N-Number.bits n)) in
+    let i = known.loop-i.i in
+    let old = known.args.numbers.old in
+    let kept = known.loop-i.invariant in
+    let fits : i < length old =
+      omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.numbers-keeps_length) in
+    (omega (fits, known.i.is),
+      ap (λ it. set known.loop-i.numbers i it) known.swap-numbers.ensures.value
+      ∙ map-one f old known.loop-i.numbers known.element-numbers.value i fits kept.1 known.element-numbers.is
+      ∙ ap (λ k. map f (take k old) ++ drop k old) (sym known.i.is))
+
+pub slices-swap_all-returns {𝓁} : slices-swap_all-returns-goal {𝓁}
+slices-swap_all-returns generics known =
+    let size = generics.N-Number.SIZE in
+    let f = λ (n : generics.N.Value). generics.N-Number.of (swapped size (generics.N-Number.bits n)) in
+    let old = known.args.numbers.old in
+    let kept = known.loop-i.invariant in
+    let all : length old ≤ known.loop-i.i =
+      omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.numbers-keeps_length) in
+    known.end-numbers ∙ kept.1
+    ∙ all-put (map f (take known.loop-i.i old)) old known.loop-i.i all
+    ∙ ap (map f) (take_of_length-le old all)
+
+-- ---- Numbers of a chosen number of bytes
+
+pub uint-read_uint128-overflow_mul-value {𝓁} : uint-read_uint128-overflow_mul-value-goal {𝓁}
+uint-read_uint128-overflow_mul-value known =
+    omega (next-below known.high.i 16 known.high.value 0 known.high.invariant.2 omega
+      (omega (known.high-test.is, known.if-nbytes-gt16.is)))
+
+pub uint-read_uint128-overflow_add-value {𝓁} : uint-read_uint128-overflow_add-value-goal {𝓁}
+uint-read_uint128-overflow_add-value known =
+    omega (next-below known.high.i 16 known.high.value known.element-buf.value known.high.invariant.2
+      known.ranges-buf.value (omega (known.high-test.is, known.if-nbytes-gt16.is)))
+
+pub uint-read_uint128-overflow_mul-value-else-big {𝓁} : uint-read_uint128-overflow_mul-value-else-big-goal {𝓁}
+uint-read_uint128-overflow_mul-value-else-big known =
+    omega (next-below (known.args.nbytes - known.low.i) 16 known.low.value 0 known.low.invariant.2 omega
+      (omega (known.low-test.is, known.if-nbytes-gt16.is)))
+
+pub uint-read_uint128-overflow_add-value-else-big {𝓁} : uint-read_uint128-overflow_add-value-else-big-goal {𝓁}
+uint-read_uint128-overflow_add-value-else-big known =
+    omega (next-below (known.args.nbytes - known.low.i) 16 known.low.value known.element-buf.value
+      known.low.invariant.2 known.ranges-buf.value (omega (known.low-test.is, known.if-nbytes-gt16.is)))
+
+pub uint-read_uint128-low-preserved {𝓁} : uint-read_uint128-low-preserved-goal {𝓁}
+uint-read_uint128-low-preserved known =
+    let kept = known.low.invariant in
+    let step = low-step known.args.buf.now known.args.nbytes known.low.i known.i.result known.low.value
+      known.element-buf.value known.low-test.is kept.0 known.i.is known.element-buf.is known.ranges-buf.value kept.1
+      kept.2 in
+    (step.0, known.value.is ∙ step.1, omega (known.value.is, step.2))
+
+pub uint-low_uint128-returns {𝓁} : uint-low_uint128-returns-goal {𝓁}
+uint-low_uint128-returns known =
+    let k = known.args.nbytes in
+    let n = known.args.n in
+    let old = known.args.buf.old in
+    elim known.if-big.branch [
+      | inl way ↦
+        known.end-buf ∙ way.buf-is
+        ∙ low-big k 16 n old way.borrow-index.new way.index.result.new way.to_be_bytes.result
+            known.if-nbytes-gt16.is way.index.ensures.value.1
+            (way.copy_from_slice.ensures.value ∙ way.index-then-big.ensures.value) way.to_be_bytes.ensures.value
+        ∙ ap (λ it. bytes it k n ++ drop k old) (sym way.if-big.is)
+      | inr way ↦
+        known.end-buf ∙ way.buf-is
+        ∙ low-little k 16 n old way.borrow-index-else-big.new way.index-else-big.result.new
+            way.to_le_bytes.result known.if-nbytes-gt16.is way.index-else-big.ensures.value.1
+            (way.copy_from_slice-else-big.ensures.value ∙ way.index-else-big-2.ensures.value)
+            way.to_le_bytes.ensures.value
+        ∙ ap (λ it. bytes it k n ++ drop k old) (sym way.if-big.is)
+    ]
+
+pub uint-write_uint128-panic!abort-allowed {𝓁} : uint-write_uint128-panic!abort-allowed-goal {𝓁}
+uint-write_uint128-panic!abort-allowed known _ =
+    inr (inr (inl (more-bytes known.args.nbytes known.args.n known.if-n-ne0.is)))
+
+pub uint-write_uint128-returns-clause-in_range {𝓁} : uint-write_uint128-returns-clause-in_range-goal {𝓁}
+uint-write_uint128-returns-clause-in_range known =
+    let k = known.args.nbytes in
+    let n = known.args.n in
+    let low = known.low_uint128.ensures.in_range in
+    let top : n < 256 ^ 16 = known.ranges.n in
+    let small : n < 256 ^ k =
+      elim known.not-then-nbytes-lt16.branch [
+        | inl way ↦ subst (λ j. n < 256 ^ j) {x = 16} (omega (way.if-nbytes-lt16.is, low.1)) top
+        | inr way ↦ few-bytes k n way.if-n-ne0.is
+      ] in
+    (low.0, low.1, small, low.2)
+
+pub uint-extend_int128-returns {𝓁} : uint-extend_int128-returns-goal {𝓁}
+uint-extend_int128-returns known =
+    let k = known.args.nbytes in
+    let v = known.args.value in
+    ap (λ it. floor_div it (2 ^ known.shift.result)) known.cast_signed.ensures.value
+    ∙ ap (λ s. floor_div (signed 128 (v * 2 ^ s % 2 ^ 128)) (2 ^ s)) known.shift.is
+    ∙ extended k v known.requires.0 known.requires.1 known.requires.2

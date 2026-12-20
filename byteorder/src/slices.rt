@@ -1,0 +1,64 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Slices of numbers.
+
+use crate::number::Number;
+
+ghost { from std.List use map };
+
+/// Panics unless `bytes` is `size * count`.
+#[inline(always)]
+pub(crate) fn check(bytes: usize, count: usize, size: usize)
+    requires { 0 < size }
+    ensures { bytes ≡ size * count }
+    panics_only_if { bytes ≢ size * count }
+{
+    if bytes % size != 0 || bytes / size != count {
+        panic!("the slices' lengths don't fit");
+    }
+}
+
+/// Reads each number from its bytes.
+#[inline]
+pub(crate) fn read_into<N: Number>(big: bool, src: &[u8], dst: &mut [N])
+    requires { length src.now ≡ N-Number.SIZE * length dst.old }
+    ensures { dst.new ≡ map N-Number.of (specs.numbers big N-Number.SIZE (length dst.old) src.now) }
+{
+    let mut i = 0;
+    let mut at = 0;
+    while i < dst.len() {
+        dst[i] = N::read(big, &src[at..at + N::SIZE]);
+        at += N::SIZE;
+        i += 1;
+    }
+}
+
+/// Writes the bytes of each number.
+#[inline]
+pub(crate) fn write_into<N: Number>(big: bool, src: &[N], dst: &mut [u8])
+    requires { length dst.old ≡ N-Number.SIZE * length src.now }
+    ensures { dst.new ≡ specs.all_bytes big N-Number.SIZE (map N-Number.bits src.now) }
+{
+    let mut i = 0;
+    let mut at = 0;
+    while i < src.len() {
+        src[i].write(big, &mut dst[at..at + N::SIZE]);
+        at += N::SIZE;
+        i += 1;
+    }
+}
+
+/// Puts the bytes of each number in the opposite order.
+#[inline]
+pub(crate) fn swap_all<N: Number>(numbers: &mut [N])
+    ensures {
+        numbers.new ≡ map (λ n. N-Number.of (specs.swapped N-Number.SIZE (N-Number.bits n))) numbers.old
+    }
+{
+    let mut i = 0;
+    while i < numbers.len() {
+        numbers[i] = numbers[i].swap();
+        i += 1;
+    }
+}

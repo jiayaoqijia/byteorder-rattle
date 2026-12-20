@@ -1,0 +1,212 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What follows from the definitions, for callers.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.byteorder.specs use all_bytes, big, bytes, little, number, numbers, of_big, of_little, signed, unsigned
+from RattleIntegers.Integer use difference, modulo, negsuc, pos, ℤ
+from native.Bool use leb, ltb
+from native.List use drop, drop_left, length, length-append, take, take_left
+from native.Nat use
+    add-mul-div_right, add-mul-mod_self_right, add_comm, div-div-eq-div-mul, div-eq_of_lt, mod-eq_of_lt, mod-lt,
+    mul-le-mul_right, mul-suc, mul_assoc, mul_comm, one-le-pow, pow-add, pow-suc, pow-zero
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Every number is a byte.
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes [] = Unit
+AreBytes (byte ∷ rest) = (byte < 256) × AreBytes rest
+
+-- ---- Sizes
+
+pub length-little : (count n : ℕ) → length (little count n) ≡ count
+length-little zero _ = refl
+length-little (suc count) n = ap suc (length-little count (n / 256))
+
+pub length-big : (count n : ℕ) → length (big count n) ≡ count
+length-big zero _ = refl
+length-big (suc count) n = ap suc (length-big count n)
+
+pub length-bytes : (is_big : Bool) (count n : ℕ) → length (bytes is_big count n) ≡ count
+length-bytes true count n = length-big count n
+length-bytes false count n = length-little count n
+
+-- Bytes stand for a number that needs no more bytes than they are.
+pub of_little-below : (list : List ℕ) → AreBytes list → of_little list < 256 ^ length list
+of_little-below [] _ = omega (pow-zero 256)
+of_little-below (byte ∷ rest) (small, are) = omega (small, of_little-below rest are, pow-suc 256 (length rest))
+
+pub of_big-below : (list : List ℕ) → AreBytes list → of_big list < 256 ^ length list
+of_big-below [] _ = omega (pow-zero 256)
+of_big-below (byte ∷ rest) (small, are) =
+    let most : byte * 256 ^ length rest ≤ 255 * 256 ^ length rest =
+      mul-le-mul_right (256 ^ length rest) (omega small) in
+    omega (most, of_big-below rest are, pow-suc 256 (length rest))
+
+pub number-below : (is_big : Bool) (list : List ℕ) → AreBytes list → number is_big list < 256 ^ length list
+number-below true list are = of_big-below list are
+number-below false list are = of_little-below list are
+
+-- ---- Reading what was written gives the number back
+
+pub of_little-little : (count n : ℕ) → n < 256 ^ count → of_little (little count n) ≡ n
+of_little-little zero n small = omega (small, pow-zero 256)
+of_little-little (suc count) n small =
+    let fewer : n / 256 < 256 ^ count = omega (small, pow-suc 256 count) in
+    omega (of_little-little count (n / 256) fewer)
+
+-- The bytes of any number stand for what it has below `256 ^ count`.
+of_big-big : (count n : ℕ) → of_big (big count n) + 256 ^ count * (n / 256 ^ count) ≡ n
+of_big-big zero n = omega (pow-zero 256)
+of_big-big (suc count) n =
+    let high = n / 256 ^ count in
+    let split : n / 256 ^ suc count ≡ high / 256 =
+      ap (λ it. n / it) (pow-suc 256 count) ∙ sym (div-div-eq-div-mul n (256 ^ count) 256) in
+    let digits : high ≡ high % 256 + 256 * (high / 256) = omega in
+    let low = high % 256 in
+    let rest = high / 256 in
+    let ring : 256 ^ count * (low + 256 * rest) ≡ low * 256 ^ count + 256 ^ count * 256 * rest = omega in
+    let wide : 256 ^ count * high ≡ high % 256 * 256 ^ count + 256 ^ suc count * (n / 256 ^ suc count) =
+      ap (λ it. 256 ^ count * it) digits ∙ ring
+      ∙ ap₂ (λ power it. high % 256 * 256 ^ count + power * it) (sym (pow-suc 256 count)) (sym split) in
+    omega (of_big-big count n, wide, ap (λ it. high % 256 * 256 ^ it) (length-big count n))
+
+pub of_big-of-big : (count n : ℕ) → n < 256 ^ count → of_big (big count n) ≡ n
+of_big-of-big count n small = omega (of_big-big count n, ap (λ it. 256 ^ count * it) (div-eq_of_lt small))
+
+-- A number that fits in `count` bytes is the number that its bytes stand for.
+pub number-bytes : (is_big : Bool) (count n : ℕ) → n < 256 ^ count → number is_big (bytes is_big count n) ≡ n
+number-bytes true count n small = of_big-of-big count n small
+number-bytes false count n small = of_little-little count n small
+
+-- ---- Writing what was read gives the bytes back
+
+pub little-of_little : (list : List ℕ) → AreBytes list → little (length list) (of_little list) ≡ list
+little-of_little [] _ = refl
+little-of_little (byte ∷ rest) (small, are) =
+    let low : (byte + 256 * of_little rest) % 256 ≡ byte = omega small in
+    let high : (byte + 256 * of_little rest) / 256 ≡ of_little rest = omega small in
+    ap₂ (λ first others. first ∷ others) low (ap (little (length rest)) high ∙ little-of_little rest are)
+
+-- The low bytes don't change with what is above them.
+big-high : (count n more : ℕ) → big count (n + more * 256 ^ count) ≡ big count n
+big-high zero _ _ = refl
+big-high (suc count) n more =
+    let power = 256 ^ count in
+    let moved : n + more * 256 ^ suc count ≡ n + more * 256 * power =
+      ap (λ it. n + more * it) (pow-suc 256 count ∙ mul_comm power 256)
+      ∙ ap (λ it. n + it) (sym (mul_assoc more 256 power)) in
+    let positive : 0 < power = one-le-pow count 256 omega in
+    let first : (n + more * 256 * power) / power % 256 ≡ n / power % 256 =
+      ap (λ it. it % 256) (add-mul-div_right n (more * 256) positive) ∙ add-mul-mod_self_right (n / power) more 256 in
+    ap (big (suc count)) moved ∙ ap₂ (λ byte others. byte ∷ others) first (big-high count n (more * 256))
+
+pub big-of_big : (list : List ℕ) → AreBytes list → big (length list) (of_big list) ≡ list
+big-of_big [] _ = refl
+big-of_big (byte ∷ rest) (small, are) =
+    let power = 256 ^ length rest in
+    let below : of_big rest < power = of_big-below rest are in
+    let positive : 0 < power = one-le-pow (length rest) 256 omega in
+    let turned : byte * power + of_big rest ≡ of_big rest + byte * power = add_comm (byte * power) (of_big rest) in
+    let first : (byte * power + of_big rest) / power % 256 ≡ byte =
+      ap (λ it. it / power % 256) turned
+      ∙ ap (λ it. it % 256) (add-mul-div_right (of_big rest) byte positive)
+      ∙ ap (λ it. (it + byte) % 256) (div-eq_of_lt below)
+      ∙ omega small in
+    let others : big (length rest) (byte * power + of_big rest) ≡ rest =
+      ap (big (length rest)) turned ∙ big-high (length rest) (of_big rest) byte ∙ big-of_big rest are in
+    ap₂ (λ head tail. head ∷ tail) first others
+
+-- Bytes are the bytes of the number that they stand for.
+pub bytes-number : (is_big : Bool) (list : List ℕ) → AreBytes list
+    → bytes is_big (length list) (number is_big list) ≡ list
+bytes-number true list are = big-of_big list are
+bytes-number false list are = little-of_little list are
+
+-- ---- Signed numbers
+
+pub bits-bytes : (count : ℕ) → 2 ^ (8 * count) ≡ 256 ^ count
+bits-bytes zero = refl
+bits-bytes (suc count) =
+    ap (λ k. 2 ^ k) (mul-suc 8 count)
+    ∙ pow-add 2 (8 * count) 8
+    ∙ ap (λ it. it * 256) (bits-bytes count)
+    ∙ sym (pow-suc 256 count)
+
+-- A number of `bits` bits in two's complement: at least `- 2 ^ (bits - 1)` and below `2 ^ (bits - 1)`.
+abbrev pub Fits : (bits : ℕ) → ℤ → Type 0
+Fits bits (pos n) = n < 2 ^ (bits - 1)
+Fits bits (negsuc n) = n < 2 ^ (bits - 1)
+
+abbrev Within : ℕ → ℤ → Type 0
+Within half (pos n) = n < half
+Within half (negsuc n) = n < half
+
+same_fit : (bits : ℕ) (n : ℤ) → Fits bits n → Within (2 ^ (bits - 1)) n
+same_fit _ (pos _) fits = fits
+same_fit _ (negsuc _) fits = fits
+
+back : (half full : ℕ) (n : ℤ) → full ≡ half * 2 → Within half n
+    → cond (ltb (modulo n full) half) (pos (modulo n full)) (difference (modulo n full) full) ≡ n
+back half full (pos n) double small =
+    let same : n % full ≡ n = mod-eq_of_lt (omega (small, double)) in
+    let low : ltb (n % full) half ≡ true = grind only (same, small) in
+    ap (λ it. cond it (pos (n % full)) (difference (n % full) full)) low ∙ ap pos same
+back half full (negsuc n) double small =
+    let same : n % full ≡ n = mod-eq_of_lt (omega (small, double)) in
+    let wrapped = full - suc (n % full) in
+    let high : ltb wrapped half ≡ false = grind only (same, small, double) in
+    let under : leb full wrapped ≡ false = grind only (same, small, double) in
+    ap (λ it. cond it (pos wrapped) (difference wrapped full)) high
+    ∙ ap (λ it. cond it (pos (wrapped - full)) (negsuc (full - suc wrapped))) under
+    ∙ ap negsuc (omega (same, small, double))
+
+within : (n : ℤ) (limit : ℕ) → 0 < limit → modulo n limit < limit
+within (pos n) _ some = mod-lt n some
+within (negsuc _) _ some = omega only some
+
+-- A signed number that fits is the signed reading of its own two's complement.
+pub signed-unsigned : (bits : ℕ) (n : ℤ) → 0 < bits → Fits bits n → signed bits (unsigned bits n) ≡ n
+signed-unsigned zero _ some _ = absurd (omega some)
+signed-unsigned (suc bits) n _ fits =
+    let double : 2 ^ suc bits ≡ 2 ^ (suc bits - 1) * 2 =
+      pow-suc 2 bits ∙ ap (λ k. 2 ^ k * 2) {x = bits} {y = suc bits - 1} omega in
+    back (2 ^ (suc bits - 1)) (2 ^ suc bits) n double (same_fit (suc bits) n fits)
+
+-- Reading a signed number of `count` bytes that was written gives it back.
+pub signed-number-bytes : (is_big : Bool) (count : ℕ) (n : ℤ)
+    → 0 < count
+    → Fits (8 * count) n
+    → signed (8 * count) (number is_big (bytes is_big count (unsigned (8 * count) n))) ≡ n
+signed-number-bytes is_big count n some fits =
+    let positive : 0 < 2 ^ (8 * count) = one-le-pow (8 * count) 2 omega in
+    let small : unsigned (8 * count) n < 256 ^ count =
+      subst (λ limit. unsigned (8 * count) n < limit) (bits-bytes count) (within n (2 ^ (8 * count)) positive) in
+    ap (signed (8 * count)) (number-bytes is_big count (unsigned (8 * count) n) small)
+    ∙ signed-unsigned (8 * count) n (omega some) fits
+
+-- ---- Slices of numbers
+
+-- Every number is below a limit.
+abbrev pub AllBelow : ℕ → List ℕ → Type 0
+AllBelow _ [] = Unit
+AllBelow limit (n ∷ rest) = (n < limit) × AllBelow limit rest
+
+-- Reading the numbers whose bytes were written, one after the other, gives them back.
+pub numbers-all_bytes : (is_big : Bool) (size : ℕ) (list : List ℕ)
+    → AllBelow (256 ^ size) list
+    → numbers is_big size (length list) (all_bytes is_big size list) ≡ list
+numbers-all_bytes _ _ [] _ = refl
+numbers-all_bytes is_big size (n ∷ rest) (small, are) =
+    let these = bytes is_big size n in
+    let others = all_bytes is_big size rest in
+    let first : take size (these ++ others) ≡ these =
+      ap (λ k. take k (these ++ others)) (sym (length-bytes is_big size n)) ∙ take_left these others in
+    let after : drop size (these ++ others) ≡ others =
+      ap (λ k. drop k (these ++ others)) (sym (length-bytes is_big size n)) ∙ drop_left these others in
+    ap₂ (λ head tail. head ∷ tail)
+      (ap (number is_big) first ∙ number-bytes is_big size n small)
+      (ap (numbers is_big size (length rest)) after ∙ numbers-all_bytes is_big size rest are)

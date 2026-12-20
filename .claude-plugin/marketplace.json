@@ -1,0 +1,15 @@
+{
+  "name": "byteorder-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use byteorder-rattle, proved big-endian and little-endian numbers for Rattle: which number the bytes stand for, which bytes a number becomes, and when a call panics.",
+  "plugins": [
+    {
+      "name": "byteorder-rattle",
+      "source": "./",
+      "description": "Use byteorder-rattle, proved big-endian and little-endian numbers for Rattle: which number the bytes stand for, which bytes a number becomes, and when a call panics."
+    }
+  ]
+}

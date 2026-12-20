@@ -1,0 +1,131 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Numbers of a chosen number of bytes: zeros at the high end count for nothing, and a number's low bytes are the
+-- same in any width.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.byteorder.specs use big, bytes, little, number, of_big, of_little
+from Rattle.byteorder.specs.Lemmas use AreBytes, bits-bytes, number-below
+from Rattle.core.specs.Numbers.Bits use big_endian, little_endian, of_big_endian, of_little_endian
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, drop_next
+from native.List use drop, get_elem?, length, take
+from native.Nat use div-eq_of_lt, lt-div-mul-add, mul-suc, one-le-pow, pow-add, pow-le-pow_right, pow-suc
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The library's definitions are the same as this crate's
+
+pub of_little-same : (list : List ℕ) → of_little_endian list ≡ of_little list
+of_little-same [] = refl
+of_little-same (byte ∷ rest) = ap (λ it. byte + 256 * it) (of_little-same rest)
+
+pub of_big-same : (list : List ℕ) → of_big_endian list ≡ of_big list
+of_big-same [] = refl
+of_big-same (byte ∷ rest) = ap (λ it. byte * 256 ^ length rest + it) (of_big-same rest)
+
+pub little-same : (count n : ℕ) → little_endian count n ≡ little count n
+little-same zero _ = refl
+little-same (suc count) n = ap (λ it. n % 256 ∷ it) (little-same count (n / 256))
+
+pub big-same : (count n : ℕ) → big_endian count n ≡ big count n
+big-same zero _ = refl
+big-same (suc count) n =
+    ap (λ it. n / it % 256 ∷ big_endian count n) (bits-bytes count)
+    ∙ ap (λ it. n / 256 ^ count % 256 ∷ it) (big-same count n)
+
+-- ---- Reading
+
+-- One more byte below a number of `i` bytes gives one of `i + 1` bytes, which fits where `most` bytes do.
+pub next-below : (i most v byte : ℕ) → v < 256 ^ i → byte < 256 → suc i ≤ most → v * 256 + byte < 256 ^ most
+next-below i most v byte small is_byte fits =
+    let grown : 256 ^ suc i ≤ 256 ^ most = pow-le-pow_right omega fits in
+    omega (small, is_byte, grown, pow-suc 256 i)
+
+-- The lowest byte comes first, so reading from the highest down puts each byte in front.
+pub low-step : (list : List ℕ) (count i next v byte : ℕ)
+    → 0 < i
+    → i ≤ count
+    → next ≡ i - 1
+    → get_elem? list next ≡ some byte
+    → byte < 256
+    → v ≡ of_little (drop i (take count list))
+    → v < 256 ^ (count - i)
+    → (next ≤ count)
+      × (v * 256 + byte ≡ of_little (drop next (take count list)))
+      × (v * 256 + byte < 256 ^ (count - next))
+low-step list count i next v byte positive fits before has is_byte is small =
+    let found : get_elem? (take count list) next ≡ some byte =
+      at_take list count next (omega (positive, fits, before)) ∙ has in
+    let first : drop next (take count list) ≡ byte ∷ drop (next + 1) (take count list) =
+      drop_next (take count list) next found in
+    let same : next + 1 ≡ i = omega (positive, before) in
+    let value : of_little (drop next (take count list)) ≡ byte + 256 * of_little (drop i (take count list)) =
+      ap of_little first ∙ ap (λ k. byte + 256 * of_little (drop k (take count list))) same in
+    (omega (fits, before), omega (value, is),
+      next-below (count - i) (count - next) v byte small is_byte (omega (positive, fits, before)))
+
+-- ---- Writing
+
+-- The last bytes in big-endian order are the low ones.
+pub big-last : (m k n : ℕ) → k ≤ m → drop (m - k) (big m n) ≡ big k n
+big-last zero zero _ _ = refl
+big-last zero (suc k) _ fits = absurd (omega fits)
+big-last (suc m) k n fits =
+    let cases : (k ≡ suc m) ⊎ (k ≤ m) = omega fits in
+    elim cases [
+      | inl all ↦
+        let none : suc m - k ≡ 0 = omega all in
+        ap (λ j. drop j (big (suc m) n)) none ∙ ap (λ j. big j n) (sym all)
+      | inr fewer ↦
+        let one : suc m - k ≡ suc (m - k) = omega fewer in
+        ap (λ j. drop j (big (suc m) n)) one ∙ big-last m k n fewer
+    ]
+
+-- The first bytes in little-endian order are the low ones.
+pub little-first : (k m n : ℕ) → k ≤ m → take k (little m n) ≡ little k n
+little-first zero _ _ _ = refl
+little-first (suc k) zero _ fits = absurd (omega fits)
+little-first (suc k) (suc m) n fits = ap (λ it. n % 256 ∷ it) (little-first k m (n / 256) (omega fits))
+
+pub low-big : (k m n : ℕ) (old new part all : List ℕ)
+    → k ≤ m
+    → new ≡ part ++ drop k old
+    → part ≡ drop (m - k) all
+    → all ≡ big_endian m n
+    → new ≡ bytes true k n ++ drop k old
+low-big k m n old new part all fits shape copied are =
+    shape
+    ∙ ap (λ it. it ++ drop k old)
+        (copied ∙ ap (drop (m - k)) (are ∙ big-same m n) ∙ big-last m k n fits)
+
+pub low-little : (k m n : ℕ) (old new part all : List ℕ)
+    → k ≤ m
+    → new ≡ part ++ drop k old
+    → part ≡ take k all
+    → all ≡ little_endian m n
+    → new ≡ bytes false k n ++ drop k old
+low-little k m n old new part all fits shape copied are =
+    shape
+    ∙ ap (λ it. it ++ drop k old)
+        (copied ∙ ap (take k) (are ∙ little-same m n) ∙ little-first k m n fits)
+
+-- ---- A number that has no more than `k` bytes
+
+pub few-bytes : (k n : ℕ) → n / 2 ^ (8 * k) ≡ 0 → n < 256 ^ k
+few-bytes k n none =
+    let positive : 0 < 256 ^ k = one-le-pow k 256 omega in
+    let near : n < n / 256 ^ k * 256 ^ k + 256 ^ k = lt-div-mul-add positive in
+    let zero_times : n / 256 ^ k ≡ 0 = ap (λ it. n / it) (sym (bits-bytes k)) ∙ none in
+    omega (subst (λ q. n < q * 256 ^ k + 256 ^ k) zero_times near)
+
+pub more-bytes : (k n : ℕ) → ¬ (n / 2 ^ (8 * k) ≡ 0) → 256 ^ k ≤ n
+more-bytes k n not_none =
+    let cases : (n < 256 ^ k) ⊎ (256 ^ k ≤ n) = omega in
+    elim cases [
+      | inl less ↦ absurd (not_none (ap (λ it. n / it) (bits-bytes k) ∙ div-eq_of_lt less))
+      | inr more ↦ more
+    ]

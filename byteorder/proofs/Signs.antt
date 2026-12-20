@@ -1,0 +1,88 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Two's complement in fewer bytes than a `u128` has: the number is moved to the high end, read as signed, and moved
+-- back. There is one lemma for each number of bytes, which the tactic proves on numerals, and one that picks it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int use signed
+from RattleIntegers.Integer use floor_div, ℤ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+at1 : (v : ℕ) → v < 256 ^ 1 → floor_div (signed 128 (v * 2 ^ 120 % 2 ^ 128)) (2 ^ 120) ≡ signed 8 v
+at1 v small = grind
+
+at2 : (v : ℕ) → v < 256 ^ 2 → floor_div (signed 128 (v * 2 ^ 112 % 2 ^ 128)) (2 ^ 112) ≡ signed 16 v
+at2 v small = grind
+
+at3 : (v : ℕ) → v < 256 ^ 3 → floor_div (signed 128 (v * 2 ^ 104 % 2 ^ 128)) (2 ^ 104) ≡ signed 24 v
+at3 v small = grind
+
+at4 : (v : ℕ) → v < 256 ^ 4 → floor_div (signed 128 (v * 2 ^ 96 % 2 ^ 128)) (2 ^ 96) ≡ signed 32 v
+at4 v small = grind
+
+at5 : (v : ℕ) → v < 256 ^ 5 → floor_div (signed 128 (v * 2 ^ 88 % 2 ^ 128)) (2 ^ 88) ≡ signed 40 v
+at5 v small = grind
+
+at6 : (v : ℕ) → v < 256 ^ 6 → floor_div (signed 128 (v * 2 ^ 80 % 2 ^ 128)) (2 ^ 80) ≡ signed 48 v
+at6 v small = grind
+
+at7 : (v : ℕ) → v < 256 ^ 7 → floor_div (signed 128 (v * 2 ^ 72 % 2 ^ 128)) (2 ^ 72) ≡ signed 56 v
+at7 v small = grind
+
+at8 : (v : ℕ) → v < 256 ^ 8 → floor_div (signed 128 (v * 2 ^ 64 % 2 ^ 128)) (2 ^ 64) ≡ signed 64 v
+at8 v small = grind
+
+at9 : (v : ℕ) → v < 256 ^ 9 → floor_div (signed 128 (v * 2 ^ 56 % 2 ^ 128)) (2 ^ 56) ≡ signed 72 v
+at9 v small = grind
+
+at10 : (v : ℕ) → v < 256 ^ 10 → floor_div (signed 128 (v * 2 ^ 48 % 2 ^ 128)) (2 ^ 48) ≡ signed 80 v
+at10 v small = grind
+
+at11 : (v : ℕ) → v < 256 ^ 11 → floor_div (signed 128 (v * 2 ^ 40 % 2 ^ 128)) (2 ^ 40) ≡ signed 88 v
+at11 v small = grind
+
+at12 : (v : ℕ) → v < 256 ^ 12 → floor_div (signed 128 (v * 2 ^ 32 % 2 ^ 128)) (2 ^ 32) ≡ signed 96 v
+at12 v small = grind
+
+at13 : (v : ℕ) → v < 256 ^ 13 → floor_div (signed 128 (v * 2 ^ 24 % 2 ^ 128)) (2 ^ 24) ≡ signed 104 v
+at13 v small = grind
+
+at14 : (v : ℕ) → v < 256 ^ 14 → floor_div (signed 128 (v * 2 ^ 16 % 2 ^ 128)) (2 ^ 16) ≡ signed 112 v
+at14 v small = grind
+
+at15 : (v : ℕ) → v < 256 ^ 15 → floor_div (signed 128 (v * 2 ^ 8 % 2 ^ 128)) (2 ^ 8) ≡ signed 120 v
+at15 v small = grind
+
+at16 : (v : ℕ) → v < 256 ^ 16 → floor_div (signed 128 (v * 2 ^ 0 % 2 ^ 128)) (2 ^ 0) ≡ signed 128 v
+at16 v small = grind
+
+pub extended : (k v : ℕ)
+    → 1 ≤ k
+    → k ≤ 16
+    → v < 256 ^ k
+    → floor_div (signed 128 (v * 2 ^ ((16 - k) * 8) % 2 ^ 128)) (2 ^ ((16 - k) * 8)) ≡ signed (8 * k) v
+extended zero _ any _ _ = absurd (omega any)
+extended (suc zero) v _ _ small = at1 v small
+extended (suc (suc zero)) v _ _ small = at2 v small
+extended (suc (suc (suc zero))) v _ _ small = at3 v small
+extended (suc (suc (suc (suc zero)))) v _ _ small = at4 v small
+extended (suc (suc (suc (suc (suc zero))))) v _ _ small = at5 v small
+extended (suc (suc (suc (suc (suc (suc zero)))))) v _ _ small = at6 v small
+extended (suc (suc (suc (suc (suc (suc (suc zero))))))) v _ _ small = at7 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) v _ _ small = at8 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) v _ _ small = at9 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) v _ _ small = at10 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) v _ _ small = at11 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))
+    v _ _ small = at12 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))
+    v _ _ small = at13 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))
+    v _ _ small = at14 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))
+    v _ _ small = at15 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))
+    v _ _ small = at16 v small
+extended (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc k)))))))))))))))))
+    _ _ few _ = absurd (omega few)

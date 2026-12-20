@@ -1,0 +1,124 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Slices of numbers: what one more number adds.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.byteorder.crate.proofs.Lists use all-put, put, put-one
+from Rattle.byteorder.specs use all_bytes, bytes, number, numbers
+from Rattle.byteorder.specs.Lemmas use length-bytes
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use
+    drop, drop-drop, drop-take, get_elem?, length, length-append, length-map, length-take_of_le, set, take, take-take,
+    take_of_length-le
+from native.Nat use mul-suc
+from std.Bool use Bool
+from std.List use List, append-nil, append_assoc, map, map-append, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Where the next number's bytes start.
+pub next-place : (size i at next_at next : ℕ)
+    → at ≡ size * i
+    → next_at ≡ at + size
+    → next ≡ i + 1
+    → next_at ≡ size * next
+next-place size i at next_at next place further one =
+    further ∙ ap (λ k. k + size) place ∙ sym (mul-suc size i) ∙ ap (λ k. size * k) {y = next} (omega one)
+
+-- ---- Reading
+
+pub length-numbers : (is_big : Bool) (size count : ℕ) (all : List ℕ) → length (numbers is_big size count all) ≡ count
+length-numbers _ _ zero _ = refl
+length-numbers is_big size (suc count) all = ap suc (length-numbers is_big size count (drop size all))
+
+-- The next number comes from the next bytes.
+pub numbers-next : (is_big : Bool) (size count : ℕ) (all : List ℕ)
+    → numbers is_big size (suc count) all
+      ≡ numbers is_big size count all ++ [ number is_big (take size (drop (size * count) all)) ]
+numbers-next is_big size zero all =
+    let none : size * 0 ≡ 0 = omega in
+    ap (λ k. [ number is_big (take size (drop k all)) ]) (sym none)
+numbers-next is_big size (suc count) all =
+    let further : size + size * count ≡ size * suc count = omega (mul-suc size count) in
+    ap (λ it. number is_big (take size all) ∷ it)
+      (numbers-next is_big size count (drop size all)
+        ∙ ap (λ it. numbers is_big size count (drop size all) ++ [ number is_big (take size it) ])
+            (drop-drop (size * count) size all ∙ ap (λ k. drop k all) further))
+
+pub read-one : {A : Type 0} (of : ℕ → A) (is_big : Bool) (size i at : ℕ) (src : List ℕ) (old now : List A) (x : A)
+    → i < length old
+    → at ≡ size * i
+    → now ≡ map of (numbers is_big size i src) ++ drop i old
+    → x ≡ of (number is_big (drop at (take (at + size) src)))
+    → set now i x ≡ map of (numbers is_big size (i + 1) src) ++ drop (i + 1) old
+read-one of is_big size i at src old now x fits place is read =
+    let done = map of (numbers is_big size i src) in
+    let size_done : length done ≡ i = length-map (numbers is_big size i src) of ∙ length-numbers is_big size i src in
+    let part : drop at (take (at + size) src) ≡ take size (drop (size * i) src) =
+      drop-take at (at + size) src ∙ ap (λ k. take k (drop at src)) {y = size} omega
+      ∙ ap (λ k. take size (drop k src)) place in
+    let next : i + 1 ≡ suc i = omega in
+    put-one done old now x i size_done fits is
+    ∙ ap (λ it. it ++ drop (i + 1) old)
+        (ap (λ it. done ++ [ it ]) (read ∙ ap (λ it. of (number is_big it)) part)
+          ∙ sym (map-append of (numbers is_big size i src) [ number is_big (take size (drop (size * i) src)) ])
+          ∙ ap (map of) (sym (numbers-next is_big size i src))
+          ∙ ap (λ k. map of (numbers is_big size k src)) (sym next))
+
+-- ---- Writing
+
+pub all_bytes-append : (is_big : Bool) (size : ℕ) (front back : List ℕ)
+    → all_bytes is_big size (front ++ back) ≡ all_bytes is_big size front ++ all_bytes is_big size back
+all_bytes-append _ _ [] _ = refl
+all_bytes-append is_big size (n ∷ front) back =
+    ap (λ it. bytes is_big size n ++ it) (all_bytes-append is_big size front back)
+    ∙ sym (append_assoc (bytes is_big size n) (all_bytes is_big size front) (all_bytes is_big size back))
+
+pub length-all_bytes : (is_big : Bool) (size : ℕ) (list : List ℕ)
+    → length (all_bytes is_big size list) ≡ size * length list
+length-all_bytes _ size [] = omega
+length-all_bytes is_big size (n ∷ rest) =
+    length-append (bytes is_big size n) (all_bytes is_big size rest)
+    ∙ omega (length-bytes is_big size n, length-all_bytes is_big size rest, mul-suc size (length rest))
+
+pub write-one : {A : Type 0} (bits : A → ℕ) (is_big : Bool) (size i at : ℕ) (src : List A) (x : A)
+      (old now part new : List ℕ)
+    → at ≡ size * i
+    → i < length src
+    → get_elem? src i ≡ some x
+    → now ≡ all_bytes is_big size (map bits (take i src)) ++ drop at old
+    → part ≡ bytes is_big size (bits x)
+    → new ≡ (take at (take (at + size) now) ++ part) ++ drop (at + size) now
+    → new ≡ all_bytes is_big size (map bits (take (i + 1) src)) ++ drop (at + size) old
+write-one bits is_big size i at src x old now part new place fits has is written put_at =
+    let done = all_bytes is_big size (map bits (take i src)) in
+    let size_done : length done ≡ at =
+      length-all_bytes is_big size (map bits (take i src))
+      ∙ ap (λ k. size * k) (length-map (take i src) bits ∙ length-take_of_le i src (omega fits))
+      ∙ sym place in
+    let front : take at (take (at + size) now) ≡ take at now =
+      take-take at (at + size) now ∙ ap (λ k. take k now) {y = at} grind in
+    let shape : new ≡ take at now ++ (part ++ drop size (drop at now)) =
+      put_at
+      ∙ ap (λ it. (it ++ part) ++ drop (at + size) now) front
+      ∙ append_assoc (take at now) part (drop (at + size) now)
+      ∙ ap (λ it. take at now ++ (part ++ it)) (sym (drop-drop size at now)) in
+    put done part old now new at size size_done is shape
+    ∙ ap (λ it. it ++ drop (at + size) old)
+        (ap (λ it. done ++ it) (written ∙ sym (append-nil (bytes is_big size (bits x))))
+          ∙ sym (all_bytes-append is_big size (map bits (take i src)) [ bits x ])
+          ∙ ap (all_bytes is_big size)
+              (sym (map-append bits (take i src) [ x ]) ∙ ap (map bits) (sym (take_next src i has))))
+
+pub write-done : {A : Type 0} (bits : A → ℕ) (is_big : Bool) (size i at : ℕ) (src : List A) (old : List ℕ)
+    → length old ≡ size * length src
+    → at ≡ size * i
+    → i ≤ length src
+    → length src ≤ i
+    → all_bytes is_big size (map bits (take i src)) ++ drop at old ≡ all_bytes is_big size (map bits src)
+write-done bits is_big size i at src old sizes place fits all =
+    let whole : i ≡ length src = omega (fits, all) in
+    let full : length old ≤ at = omega (sizes, place ∙ ap (λ k. size * k) whole) in
+    all-put (all_bytes is_big size (map bits (take i src))) old at full
+    ∙ ap (λ it. all_bytes is_big size (map bits it)) (take_of_length-le src all)

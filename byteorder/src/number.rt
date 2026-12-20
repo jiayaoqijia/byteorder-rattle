@@ -1,0 +1,156 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The types that have a fixed number of bytes, and how each is read from them and written to them.
+
+ghost { from Rattle.core.specs.Numbers.Bits use of_f32, to_f32 };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits as to_f64, to_bits as of_f64 };
+
+/// A slice of exactly `N` bytes as an array.
+#[inline(always)]
+pub(crate) fn array<const N: usize>(bytes: &[u8]) -> [u8; N]
+    requires { length bytes.now ≡ N }
+    ensures { result ≡ bytes.now }
+{
+    match bytes.as_array::<N>() {
+        Some(array) => *array,
+        None => unreachable!(),
+    }
+}
+
+pub(crate) trait Number: Copy {
+    /// How many bytes it has.
+    const SIZE: usize;
+
+    /// The value that an unsigned number of that many bytes stands for.
+    ghost of: { ℕ → Self };
+
+    /// The other way round.
+    ghost bits: { Self → ℕ };
+
+    fn read(big: bool, bytes: &[u8]) -> Self
+        requires { length bytes.now ≡ Self-Number.SIZE }
+        ensures { result ≡ of (specs.number big bytes.now) };
+
+    fn write(self, big: bool, bytes: &mut [u8])
+        requires { length bytes.old ≡ Self-Number.SIZE }
+        ensures { bytes.new ≡ specs.bytes big Self-Number.SIZE (bits self) };
+
+    /// The value whose bytes are these in the opposite order.
+    fn swap(self) -> Self
+        ensures { result ≡ of (specs.swapped Self-Number.SIZE (bits self)) };
+}
+
+macro_rules! unsigned {
+    ($($T:ident $size:literal),*) => {$(
+        impl Number for $T {
+            const SIZE: usize = $size;
+
+            ghost of = { λ n. n };
+
+            ghost bits = { λ n. n };
+
+            #[inline(always)]
+            fn read(big: bool, bytes: &[u8]) -> $T {
+                let bytes = array(bytes);
+                if big { $T::from_be_bytes(bytes) } else { $T::from_le_bytes(bytes) }
+            }
+
+            #[inline(always)]
+            fn write(self, big: bool, bytes: &mut [u8]) {
+                if big {
+                    bytes.copy_from_slice(&self.to_be_bytes());
+                } else {
+                    bytes.copy_from_slice(&self.to_le_bytes());
+                }
+            }
+
+            #[inline(always)]
+            fn swap(self) -> $T {
+                self.swap_bytes()
+            }
+        }
+    )*};
+}
+
+unsigned!(u16 2, u32 4, u64 8, u128 16);
+
+macro_rules! signed {
+    ($($T:ident $size:literal $width:literal),*) => {$(
+        impl Number for $T {
+            const SIZE: usize = $size;
+
+            ghost of = { λ n. specs.signed $width n };
+
+            ghost bits = { λ n. specs.unsigned $width n };
+
+            #[inline(always)]
+            fn read(big: bool, bytes: &[u8]) -> $T {
+                let bytes = array(bytes);
+                if big { $T::from_be_bytes(bytes) } else { $T::from_le_bytes(bytes) }
+            }
+
+            #[inline(always)]
+            fn write(self, big: bool, bytes: &mut [u8]) {
+                if big {
+                    bytes.copy_from_slice(&self.to_be_bytes());
+                } else {
+                    bytes.copy_from_slice(&self.to_le_bytes());
+                }
+            }
+
+            #[inline(always)]
+            fn swap(self) -> $T {
+                self.swap_bytes()
+            }
+        }
+    )*};
+}
+
+signed!(i8 1 8, i16 2 16, i32 4 32, i64 8 64, i128 16 128);
+
+impl Number for f32 {
+    const SIZE: usize = 4;
+
+    ghost of = { to_f32 };
+
+    ghost bits = { of_f32 };
+
+    #[inline(always)]
+    fn read(big: bool, bytes: &[u8]) -> f32 {
+        f32::from_bits(u32::read(big, bytes))
+    }
+
+    #[inline(always)]
+    fn write(self, big: bool, bytes: &mut [u8]) {
+        self.to_bits().write(big, bytes)
+    }
+
+    #[inline(always)]
+    fn swap(self) -> Self {
+        Self::from_bits(self.to_bits().swap_bytes())
+    }
+}
+
+impl Number for f64 {
+    const SIZE: usize = 8;
+
+    ghost of = { to_f64 };
+
+    ghost bits = { of_f64 };
+
+    #[inline(always)]
+    fn read(big: bool, bytes: &[u8]) -> f64 {
+        f64::from_bits(u64::read(big, bytes))
+    }
+
+    #[inline(always)]
+    fn write(self, big: bool, bytes: &mut [u8]) {
+        self.to_bits().write(big, bytes)
+    }
+
+    #[inline(always)]
+    fn swap(self) -> Self {
+        Self::from_bits(self.to_bits().swap_bytes())
+    }
+}

@@ -1,0 +1,21 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What reading a number does to any `Read`, in terms of what the impl says of its own `read_exact`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Io.Streams use Reading
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use length, replicate
+from std.List use List
+from std.Path use ◌≡◌
+
+-- A reader was asked to fill `count` bytes. It did, and the result is their value. Or else it failed with an error,
+-- and whatever it put in the buffer is lost.
+abbrev pub Reads : {S A : Type 0} → Reading S (Unit {0}) → (count : ℕ) → (value : List ℕ → A)
+    → (before : S) → Result A ℕ → (after : S) → Type 0
+Reads reads count value before (Ok n) after =
+    (bytes : List ℕ) × (length bytes ≡ count) × reads before (replicate count 0) bytes (Ok tt) after
+    × (n ≡ value bytes)
+Reads reads count value before (Err error) after =
+    (bytes : List ℕ) × (length bytes ≡ count) × reads before (replicate count 0) bytes (Err error) after

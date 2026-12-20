@@ -1,0 +1,68 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Numbers as bytes, with the lowest byte first (little-endian) or the highest first (big-endian).
+--
+-- A byte is a number below 256, and a slice is a list. This file is all that a reader has to compare with the
+-- documentation of the Rust crate `byteorder`.
+
+pub mod Lemmas
+pub mod Streams
+
+pub use Rattle.byteorder.specs.Streams as streams
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from native.List use drop, length, take
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Two's complement, from Rattle's library: `signed bits n` is `n`, or `n - 2 ^ bits` from `2 ^ (bits - 1)` on, and
+-- `unsigned bits n` is `n` modulo `2 ^ bits`.
+pub from Rattle.core.specs.Numbers.Int use signed, unsigned
+
+-- ---- Bytes to a number
+
+-- The number that bytes stand for when the lowest comes first.
+abbrev pub of_little : List ℕ → ℕ
+of_little [] = 0
+of_little (byte ∷ rest) = byte + 256 * of_little rest
+
+-- The same when the highest comes first.
+abbrev pub of_big : List ℕ → ℕ
+of_big [] = 0
+of_big (byte ∷ rest) = byte * 256 ^ length rest + of_big rest
+
+abbrev pub number : (is_big : Bool) → List ℕ → ℕ
+number is_big bytes = cond is_big (of_big bytes) (of_little bytes)
+
+-- ---- A number to bytes
+
+-- The low `count` bytes of a number, the lowest first.
+abbrev pub little : (count n : ℕ) → List ℕ
+little zero _ = []
+little (suc count) n = n % 256 ∷ little count (n / 256)
+
+-- The same bytes, the highest first.
+abbrev pub big : (count n : ℕ) → List ℕ
+big zero _ = []
+big (suc count) n = n / 256 ^ count % 256 ∷ big count n
+
+abbrev pub bytes : (is_big : Bool) → (count n : ℕ) → List ℕ
+bytes is_big count n = cond is_big (big count n) (little count n)
+
+-- ---- Slices of numbers
+
+-- `count` numbers, each from the next `size` bytes.
+abbrev pub numbers : (is_big : Bool) → (size count : ℕ) → List ℕ → List ℕ
+numbers _ _ zero _ = []
+numbers is_big size (suc count) all =
+    number is_big (take size all) ∷ numbers is_big size count (drop size all)
+
+-- The `size` bytes of each number, one number after the other.
+abbrev pub all_bytes : (is_big : Bool) → (size : ℕ) → List ℕ → List ℕ
+all_bytes _ _ [] = []
+all_bytes is_big size (n ∷ rest) = bytes is_big size n ++ all_bytes is_big size rest
+
+-- The number whose `size` bytes are those of `n` in the opposite order.
+abbrev pub swapped : (size n : ℕ) → ℕ
+swapped size n = of_little (big size n)

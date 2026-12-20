@@ -1,0 +1,55 @@
+// Copyright 2026 The byteorder-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writes and reads numbers in both byte orders, and proves something about a function that does.
+
+#![targets("x86_64-linux")]
+
+use byteorder::{BigEndian, ByteOrder, LittleEndian, NetworkEndian, ReadBytesExt, WriteBytesExt};
+
+/// Sends a number through four bytes in network order. The contract says that it comes back as it was.
+#[total]
+pub fn through(n: u32) -> u32
+    ensures { result ≡ n }
+{
+    let mut buf = [0; 4];
+    NetworkEndian::write_u32(&mut buf, n);
+    NetworkEndian::read_u32(&buf)
+}
+
+/// The same for a number of `nbytes` bytes. The proof uses the library's lemma `number-bytes`.
+#[total]
+pub fn through_some(n: u64, nbytes: usize) -> u64
+    requires { (1 ≤ nbytes) × (nbytes ≤ 8) × (n < 256 ^ nbytes) }
+    ensures { result ≡ n }
+{
+    let mut buf = [0; 8];
+    BigEndian::write_uint(&mut buf, n, nbytes);
+    BigEndian::read_uint(&buf, nbytes)
+}
+
+#[unconfined]
+fn main() {
+    let mut buf = [0; 4];
+    LittleEndian::write_u32(&mut buf, 1_000_000);
+    assert!(buf == [64, 66, 15, 0]);
+    assert!(LittleEndian::read_u32(&buf) == 1_000_000);
+    BigEndian::write_u32(&mut buf, 1_000_000);
+    assert!(buf == [0, 15, 66, 64]);
+
+    let mut numbers = [0; 2];
+    BigEndian::read_u16_into(&[2, 5, 3, 0], &mut numbers);
+    assert!(numbers == [517, 768]);
+
+    let mut reader: &[u8] = &[2, 5, 3, 0, 9];
+    assert!(reader.read_u16::<BigEndian>().ok() == Some(517));
+    assert!(reader.read_u16::<LittleEndian>().ok() == Some(3));
+    assert!(reader.read_u16::<BigEndian>().is_err());
+
+    let mut writer: Vec<u8> = Vec::new();
+    assert!(writer.write_u16::<BigEndian>(517).is_ok());
+    assert!(writer.write_i24::<LittleEndian>(-2).is_ok());
+    assert!(writer == vec![2, 5, 254, 255, 255]);
+
+    println!("{} {}", through(3_000_000_000), through_some(8_418_554, 3));
+}

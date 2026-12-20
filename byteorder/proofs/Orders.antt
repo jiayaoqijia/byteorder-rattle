@@ -1,0 +1,18 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Which order has which name. The contracts of `ByteOrder` are in terms of each type's `BIG`, so these two lines are
+-- what ties `BigEndian` to the highest byte first, and `LittleEndian` to the lowest.
+from RattleGenerated.Prelude use ThisTarget
+mod Orders ⦃this_target : ThisTarget⦄ where
+
+from Rattle.byteorder.contracts use
+    impl-ByteOrder-for-BigEndian-members, impl-ByteOrder-for-LittleEndian-members
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+pub big_endian_is_big {𝓁} : ◌≡◌ {A = Bool} (impl-ByteOrder-for-BigEndian-members {𝓁}).BIG true
+big_endian_is_big = refl
+
+pub little_endian_is_little {𝓁} : ◌≡◌ {A = Bool} (impl-ByteOrder-for-LittleEndian-members {𝓁}).BIG false
+little_endian_is_little = refl

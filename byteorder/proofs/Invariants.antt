@@ -1,0 +1,71 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.byteorder.crate.given use
+    slices-read_into-given, slices-swap_all-given, slices-write_into-given, uint-read_uint-given,
+    uint-read_uint128-given
+from Rattle.byteorder.specs use all_bytes, numbers, of_big, of_little, swapped
+from native.List use drop, length, take
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub slices-read_into {𝓁} : (g : _) → slices-read_into-given {𝓁, _} g
+slices-read_into g = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.dst.old)
+    × (now.at ≡ g.N-Number.SIZE * now.i)
+    × (now.dst.old
+       ≡ map g.N-Number.of (numbers now.big g.N-Number.SIZE now.i now.src.now) ++ drop now.i now.args.dst.old);
+  loop-i-measure = λ now. length now.dst - now.i;
+}
+
+abbrev pub slices-write_into {𝓁} : (g : _) → slices-write_into-given {𝓁, _} g
+slices-write_into g = record {
+  loop-i = λ now.
+    (now.i ≤ length now.src.now)
+    × (now.at ≡ g.N-Number.SIZE * now.i)
+    × (now.dst.old
+       ≡ all_bytes now.big g.N-Number.SIZE (map g.N-Number.bits (take now.i now.src.now))
+         ++ drop now.at now.args.dst.old);
+  loop-i-measure = λ now. length now.src - now.i;
+}
+
+abbrev pub slices-swap_all {𝓁} : (g : _) → slices-swap_all-given {𝓁, _} g
+slices-swap_all g = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.numbers.old)
+    × (now.numbers.old
+       ≡ map (λ n. g.N-Number.of (swapped g.N-Number.SIZE (g.N-Number.bits n))) (take now.i now.args.numbers.old)
+         ++ drop now.i now.args.numbers.old);
+  loop-i-measure = λ now. length now.numbers - now.i;
+}
+
+-- The highest bytes are read first, and the number so far is that of the bytes that were read.
+abbrev pub uint-read_uint {𝓁} : uint-read_uint-given {𝓁, _}
+uint-read_uint = record {
+  high = λ now.
+    (now.i ≤ now.nbytes) × (now.value ≡ of_big (take now.i now.buf.now)) × (now.value < 256 ^ now.i);
+  high-measure = λ now. now.nbytes - now.i;
+  low = λ now.
+    (now.i ≤ now.nbytes)
+    × (now.value ≡ of_little (drop now.i (take now.nbytes now.buf.now)))
+    × (now.value < 256 ^ (now.nbytes - now.i));
+  low-measure = λ now. now.i;
+}
+
+abbrev pub uint-read_uint128 {𝓁} : uint-read_uint128-given {𝓁, _}
+uint-read_uint128 = record {
+  high = λ now.
+    (now.i ≤ now.nbytes) × (now.value ≡ of_big (take now.i now.buf.now)) × (now.value < 256 ^ now.i);
+  high-measure = λ now. now.nbytes - now.i;
+  low = λ now.
+    (now.i ≤ now.nbytes)
+    × (now.value ≡ of_little (drop now.i (take now.nbytes now.buf.now)))
+    × (now.value < 256 ^ (now.nbytes - now.i));
+  low-measure = λ now. now.i;
+}

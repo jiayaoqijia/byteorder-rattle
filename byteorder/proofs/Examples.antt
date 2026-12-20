@@ -1,0 +1,60 @@
+-- Copyright 2026 The byteorder-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Known values, to check the spec itself. The proof checker computes them. Most are from the documentation of the
+-- Rust crate.
+
+from Prim.Native.Nat use ℕ
+from Rattle.byteorder.specs use all_bytes, bytes, number, numbers, signed, swapped, unsigned
+from RattleIntegers.Integer use negsuc, pos
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- `LittleEndian::write_u32(&mut buf, 1_000_000)`, and the same number in network order: 1,000,000 is 0x000F4240
+pub million_little : bytes false 4 1000000 ≡ [ 64, 66, 15, 0 ]
+million_little = refl
+
+pub million_big : bytes true 4 1000000 ≡ [ 0, 15, 66, 64 ]
+million_big = refl
+
+pub million_back : number false [ 64, 66, 15, 0 ] ≡ 1000000
+million_back = refl
+
+-- `Cursor::new(vec![2, 5, 3, 0])` gives 517 and then 768 to `read_u16::<BigEndian>`
+pub two_numbers : numbers true 2 2 [ 2, 5, 3, 0 ] ≡ [ 517, 768 ]
+two_numbers = refl
+
+pub two_numbers_little : numbers false 2 2 [ 2, 5, 3, 0 ] ≡ [ 1282, 3 ]
+two_numbers_little = refl
+
+pub two_numbers_back : all_bytes true 2 [ 517, 768 ] ≡ [ 2, 5, 3, 0 ]
+two_numbers_back = refl
+
+-- `read_u24::<BigEndian>` of 0x00, 0x01, 0x0b is 267
+pub three_bytes : number true [ 0, 1, 11 ] ≡ 267
+three_bytes = refl
+
+-- `read_uint::<BigEndian>(3)` of 0x80, 0x74, 0xfa is 8418554
+pub some_bytes : number true [ 128, 116, 250 ] ≡ 8418554
+some_bytes = refl
+
+-- `read_int::<BigEndian>(3)` of 0xc1, 0xff, 0x7c is -4063364
+pub negative : signed 24 (number true [ 193, 255, 124 ]) ≡ negsuc 4063363
+negative = refl
+
+-- `write_i16::<BigEndian>(-5_000)` writes 0xec, 0x78
+pub negative_bytes : bytes true 2 (unsigned 16 (negsuc 4999)) ≡ [ 236, 120 ]
+negative_bytes = refl
+
+-- `write_i24` of -1 writes three bytes of 255, whatever the order
+pub minus_one : bytes false 3 (unsigned 64 (negsuc 0)) ≡ [ 255, 255, 255 ]
+minus_one = refl
+
+-- 0x0102 with its two bytes in the opposite order is 0x0201
+pub turned : swapped 2 258 ≡ 513
+turned = refl
+
+-- No bytes stand for 0.
+pub nothing : number true [] ≡ 0
+nothing = refl
