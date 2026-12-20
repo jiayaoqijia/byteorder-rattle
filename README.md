@@ -78,6 +78,9 @@ things are close:
   has `from_be_bytes`, `to_le_bytes` and the like for arrays of the exact size, with contracts. This port calls them.
 - [vibed-and-tested/rust-on-rattle](https://github.com/vibed-and-tested/rust-on-rattle/tree/8ad378bc96b941671083a5199745f0a90546e1f8)
   compiles the Rust crate itself, unchanged, in a small program that is proved to be safe for memory.
+- [MacHatter1/rattle-bytes](https://github.com/MacHatter1/rattle-bytes/tree/98c07161c89a4215feb3e79b1b2eec03939fade2)
+  reads `u8`, `u16` and `u32` in either order with a cursor, under contracts that fix each result. It has an interface
+  of its own, and no writer, 64-bit or signed numbers.
 
 Many Rattle projects read and write numbers by hand where they need them. This one adds the crate's interface with
 exact contracts: for slices of any length, for 3, 6 and any other number of bytes, for slices of numbers, and for
